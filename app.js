@@ -212,7 +212,26 @@ function closeSheet(force = false, continuation = null) {
 }
 
 function field(label, name, value, type = 'text', extra = '') {
+  if (name === 'minutes') {
+    const hours = value == null ? '' : Math.floor(value / 60);
+    const minutes = value == null ? '' : value % 60;
+    return t`<fieldset class="duration-field"><legend>Duración <small>opcional</small></legend><div class="duration-controls"><label class="field"><span>Horas</span><input name="hours" type="number" inputmode="numeric" min="0" max="24" step="1" placeholder="00" value="${hours}"></label><label class="field"><span>Minutos</span><input name="minutes" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="00" value="${minutes}"></label></div></fieldset>`;
+  }
   return t`<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${escape(value ?? '')}" ${extra}></label>`;
+}
+
+function durationMinutes(fields) {
+  const hours = fields.get('hours');
+  const minutes = fields.get('minutes');
+  return !hours && !minutes ? null : Number(hours) * 60 + Number(minutes);
+}
+
+function validateDuration() {
+  const form = document.querySelector('#activity-form');
+  const control = form?.elements.minutes;
+  if (!control) return;
+  const minutes = durationMinutes(new FormData(form));
+  control.setCustomValidity(minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) ? t('Elige una duración entre 1 minuto y 24 horas.') : '');
 }
 
 function openActivity(type = 'barre', existing = null, routine = null) {
@@ -230,6 +249,7 @@ function activityForm() {
   const fixed = ['barre', 'heat'].includes(draft.type);
   const content = t`<form id="activity-form"><div class="sheet-content"><label class="field"><span>Actividad</span><select name="type" id="activity-type">${Object.entries(TYPES).map(([key, type]) => t`<option value="${key}" ${draft.type === key ? 'selected' : ''}>${t(type.label)}</option>`).join('')}</select></label>${field(t('Fecha'), 'date', draft.date, 'date', t`required max="${today}"`)}${fixed ? t`<div class="fixed-duration">${icon('clock-3')}Una clase · 60 minutos</div>` : ''}<div class="field-row">${field(t('Calorías totales <small>opcional</small>'), 'calories', draft.calories, 'number', t('min="0" max="10000" step="1" inputmode="numeric" placeholder="—"'))}${fixed ? '' : field(t('Duración <small>min</small>'), 'minutes', draft.minutes, 'number', t('min="1" max="1440" step="1" inputmode="numeric" placeholder="—"'))}</div>${['swim', 'cardio'].includes(draft.type) ? field(t('Distancia <small>metros · opcional</small>'), 'meters', draft.meters, 'number', t('min="0" max="1000000" step="1" inputmode="numeric" placeholder="—"')) : ''}${['gym', 'cardio'].includes(draft.type) ? field(draft.type === 'cardio' ? t('Tipo de cardio') : t('Nombre de la sesión <small>opcional</small>'), 'title', draft.title, 'text', t`maxlength="150" placeholder="${draft.type === 'cardio' ? t('Caminata, bici…') : t('Mi sesión de hoy')}"`) : ''}${draft.type === 'gym' && data.routines.length ? t`<label class="field"><span>Rutina <small>opcional</small></span><select id="activity-routine"><option value="">${draft.exercises.length ? t`${draft.exercises.length} ejercicios guardados en esta sesión` : t('Sin rutina')}</option>${data.routines.map(routine => t`<option value="${escape(routine.id)}">${escape(routine.name)}</option>`).join('')}</select></label>` : ''}${draft.type === 'gym' && draft.exercises.length ? t`<div class="notice" style="margin-bottom:20px">${draft.exercises.map(exercise => t`${escape(exercise.name)} · ${exercise.sets} × ${escape(exercise.target)}`).join(t('<br>'))}</div>` : ''}<label class="field"><span>Notas <small>opcional</small></span><textarea name="notes" maxlength="4000" placeholder="Notas de la actividad">${escape(draft.notes)}</textarea></label><p id="form-error" class="form-error" role="alert"></p></div><footer class="sheet-footer">${draft.editing ? t`<button type="button" class="danger-button" data-action="delete-activity" aria-label="Eliminar actividad" title="Eliminar actividad">${icon('trash-2')}</button>` : ''}<button type="submit" class="primary-button">${icon('check')}${draft.editing ? t('Guardar cambios') : t('Guardar actividad')}</button></footer></form>`;
   openSheet(draft.editing ? t('Editar actividad') : t('Registrar actividad'), content, '', data.demo ? t('DATOS DE EJEMPLO') : t('MI DIARIO'));
+  validateDuration();
   if (draft.workout) {
     document.querySelector('#activity-type').disabled = true;
     document.querySelector('#activity-routine')?.closest('label').remove();
@@ -243,7 +263,7 @@ function readActivityForm() {
   const type = activityDraft.workout ? 'gym' : fields.get('type');
   Object.assign(activityDraft, {
     date: fields.get('date'), type, calories: nullable(fields.get('calories')),
-    minutes: ['barre', 'heat'].includes(type) ? 60 : nullable(fields.get('minutes')),
+    minutes: ['barre', 'heat'].includes(type) ? 60 : durationMinutes(fields),
     meters: ['swim', 'cardio'].includes(type) ? nullable(fields.get('meters')) : null,
     title: fields.get('title') || '', notes: fields.get('notes') || '',
   });
@@ -626,6 +646,7 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   if (training.change(event)) return;
+  if (event.target.matches('#activity-form [name="hours"], #activity-form [name="minutes"]')) validateDuration();
   if (event.target.id === 'activity-type') {
     const before = activityDraft.type;
     readActivityForm();
@@ -638,7 +659,10 @@ document.addEventListener('change', event => {
   else if (event.target.id === 'backup-file') { void importFile(event.target.files[0]); event.target.value = ''; }
 });
 
-document.addEventListener('input', event => { if (event.target.matches('[data-workout-input]')) training.change(event); });
+document.addEventListener('input', event => {
+  if (event.target.matches('[data-workout-input]')) training.change(event);
+  if (event.target.matches('#activity-form [name="hours"], #activity-form [name="minutes"]')) validateDuration();
+});
 discardDialog.addEventListener('cancel', event => { event.preventDefault(); discardDialog.close(); afterDiscard = null; });
 sheet.addEventListener('input', event => { if (event.target.closest('form:not(#timer-custom-form)')) sheetDirty = true; });
 sheet.addEventListener('change', event => { if (event.target.closest('form:not(#timer-custom-form)')) sheetDirty = true; });

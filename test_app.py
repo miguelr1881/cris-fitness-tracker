@@ -142,18 +142,86 @@ class DiaryTests(unittest.TestCase):
                     self.page.locator('[data-action="discard-leave"]').click()
                 self.page.locator('#sheet').wait_for(state='hidden')
         self.page.locator('.quick-action[data-type="flex"]').click()
+        self.page.locator('[name="hours"]').fill('1')
         self.page.locator('[name="minutes"]').fill('35')
         self.page.locator('[name="notes"]').fill('Flex de prueba')
         self.page.get_by_role('button', name='Save activity', exact=True).click()
         self.page.reload()
         self.page.locator('#launch-screen').wait_for(state='hidden')
         saved = next(activity for activity in self.stored()['activities'] if activity['type'] == 'flex')
-        self.assertEqual((saved['minutes'], saved['notes']), (35, 'Flex de prueba'))
+        self.assertEqual((saved['minutes'], saved['notes']), (95, 'Flex de prueba'))
         self.assertEqual(self.stored()['rewards'], before_rewards)
         self.page.locator(f'[data-action="edit-activity"][data-id="{saved["id"]}"]').click()
+        self.assertEqual(self.page.locator('[name="hours"]').input_value(), '1')
+        self.assertEqual(self.page.locator('[name="minutes"]').input_value(), '35')
+        self.page.locator('[name="hours"]').fill('2')
         self.page.locator('[name="minutes"]').fill('45')
         self.page.get_by_role('button', name='Save changes', exact=True).click()
-        self.assertEqual(next(activity for activity in self.stored()['activities'] if activity['id'] == saved['id'])['minutes'], 45)
+        self.assertEqual(next(activity for activity in self.stored()['activities'] if activity['id'] == saved['id'])['minutes'], 165)
+
+    def test_duration_hours_minutes_limits_and_layout(self):
+        for language in ['es', 'en']:
+            self.page.evaluate('language => localStorage.setItem("cristina.language.v1", language)', language)
+            self.page.reload()
+            self.page.locator('#launch-screen').wait_for(state='hidden')
+            self.page.locator('.quick-action[data-type="flex"]').click()
+            self.assertEqual(self.page.locator('[name="hours"]').input_value(), '')
+            self.assertEqual(self.page.locator('[name="minutes"]').input_value(), '')
+            self.assertEqual(self.page.locator('.duration-controls .field > span').all_text_contents(), ['Horas', 'Minutos'] if language == 'es' else ['Hours', 'Minutes'])
+            self.assertEqual(self.page.locator('.duration-controls select').count(), 0)
+            self.assertEqual(self.page.locator('.duration-controls input[inputmode="numeric"]').count(), 2)
+            self.page.locator('[name="hours"]').fill('1')
+            self.page.locator('[name="hours"]').press('Tab')
+            self.assertTrue(self.page.locator('[name="minutes"]').evaluate('input => input === document.activeElement'))
+            self.page.locator('[name="minutes"]').fill('20')
+            self.page.locator('[name="notes"]').fill('Duracion de prueba')
+            for width in [320, 402, 440, 1440]:
+                self.page.set_viewport_size({'width': width, 'height': 874})
+                bounds = self.page.locator('.duration-controls input').evaluate_all('controls => controls.map(control => {const rect=control.getBoundingClientRect();return {left:rect.left,right:rect.right,top:rect.top,height:rect.height,overflow:control.scrollWidth>control.clientWidth}})')
+                self.assertAlmostEqual(bounds[0]['top'], bounds[1]['top'])
+                self.assertLess(bounds[0]['right'], bounds[1]['left'])
+                self.assertTrue(all(control['height'] >= 44 and not control['overflow'] for control in bounds))
+                self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                self.page.locator('#sheet').screenshot(path=str(SCREENSHOTS / f'duration-{language}-{width}.png'))
+            self.page.set_viewport_size({'width': 402, 'height': 874})
+            for activity_type in ['swim', 'gym', 'cardio', 'flex']:
+                self.page.locator('#activity-type').select_option(activity_type)
+                self.assertEqual(self.page.locator('[name="hours"]').input_value(), '1')
+                self.assertEqual(self.page.locator('[name="minutes"]').input_value(), '20')
+                self.assertEqual(self.page.locator('[name="notes"]').input_value(), 'Duracion de prueba')
+            for activity_type in ['barre', 'heat']:
+                self.page.locator('#activity-type').select_option(activity_type)
+                self.assertEqual(self.page.locator('.duration-controls').count(), 0)
+                self.assertIn('60', self.page.locator('.fixed-duration').inner_text())
+            self.page.locator('#activity-type').select_option('flex')
+            self.assertEqual(self.page.locator('[name="hours"]').input_value(), '')
+            self.page.locator('[name="minutes"]').fill('1')
+            for invalid_hours in ['-1', '1.5', '25']:
+                self.page.locator('[name="hours"]').fill(invalid_hours)
+                self.assertFalse(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.locator('[name="hours"]').fill('0')
+            for invalid_minutes in ['-1', '1.5', '60']:
+                self.page.locator('[name="minutes"]').fill(invalid_minutes)
+                self.assertFalse(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.locator('[name="minutes"]').fill('0')
+            self.assertFalse(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.locator('[name="minutes"]').fill('1')
+            self.assertTrue(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.locator('[name="hours"]').fill('24')
+            self.assertFalse(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.locator('[name="minutes"]').fill('0')
+            self.assertTrue(self.page.locator('#activity-form').evaluate('form => form.checkValidity()'))
+            self.page.get_by_role('button', name='Guardar actividad' if language == 'es' else 'Save activity', exact=True).click()
+            saved = next(activity for activity in self.stored()['activities'] if activity['type'] == 'flex' and activity['minutes'] == 1440)
+            self.page.reload()
+            self.page.locator('#launch-screen').wait_for(state='hidden')
+            self.page.locator(f'[data-action="edit-activity"][data-id="{saved["id"]}"]').click()
+            self.assertEqual(self.page.locator('[name="hours"]').input_value(), '24')
+            self.assertEqual(self.page.locator('[name="minutes"]').input_value(), '0')
+            self.page.locator('[name="hours"]').fill('')
+            self.page.locator('[name="minutes"]').fill('')
+            self.page.get_by_role('button', name='Guardar cambios' if language == 'es' else 'Save changes', exact=True).click()
+            self.assertIsNone(next(activity for activity in self.stored()['activities'] if activity['id'] == saved['id'])['minutes'])
 
     def test_custom_heat_flex_cardio_reward_goals(self):
         result = self.page.evaluate("""async () => {
@@ -1043,7 +1111,7 @@ class DiaryTests(unittest.TestCase):
             before = visit.evaluate("localStorage.getItem('cristina.diary.preview.v1')")
             result = visit.evaluate("""async () => {
                 const manifestURL = document.querySelector('link[rel="manifest"]').href;
-                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.9.1-'));
+                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.9.2-'));
                 const cache = await caches.open(cacheName);
                 await cache.put(manifestURL, new Response(JSON.stringify({name:'Cri',short_name:'Cri'}), {headers:{'Content-Type':'application/manifest+json'}}));
                 const old = await (await cache.match(manifestURL)).json();
@@ -1157,7 +1225,7 @@ class DiaryTests(unittest.TestCase):
                     dimensions = visit.evaluate("async source => { const image = new Image(); image.src = source; await image.decode(); return [image.naturalWidth,image.naturalHeight]; }", asset['src'])
                     expected = int(asset['sizes'].split('x')[0])
                     self.assertEqual(dimensions, [expected, expected])
-                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.9.1')
+                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.9.2')
                 self.assertEqual(visit.locator('link[rel="apple-touch-startup-image"]').count(), 4)
                 self.assertEqual(visit.get_by_role('button', name='Cerrar', exact=True).count(), 0)
                 visit.keyboard.press('Escape')
