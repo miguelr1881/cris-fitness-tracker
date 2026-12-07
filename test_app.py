@@ -607,10 +607,12 @@ class DiaryTests(unittest.TestCase):
             self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
             self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
             expanded = self.page.locator('.sidebar').bounding_box()
+            expanded_shadow = self.page.locator('.sidebar').evaluate('element => getComputedStyle(element).boxShadow')
             self.page.evaluate("scrollTo({top:240,behavior:'instant'})")
             self.page.wait_for_function("document.querySelector('.sidebar').classList.contains('nav-compact')")
             self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
             compact = self.page.locator('.sidebar').bounding_box()
+            compact_shadow = self.page.locator('.sidebar').evaluate('element => getComputedStyle(element).boxShadow')
             self.assertLess(compact['width'], expanded['width'])
             self.assertLess(compact['height'], expanded['height'])
             self.assertAlmostEqual(compact['x'] + compact['width']/2, width/2, delta=1)
@@ -620,11 +622,37 @@ class DiaryTests(unittest.TestCase):
                 self.assertGreaterEqual(bounds['width'], 44)
                 self.assertFalse(button.evaluate('element => element.scrollWidth > element.clientWidth'))
             self.page.screenshot(path=str(SCREENSHOTS / f'nav-compact-{width}.png'))
+            self.page.set_viewport_size({'width':width, 'height':784})
+            self.page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+            self.assertIn('nav-compact', self.page.locator('.sidebar').get_attribute('class'))
+            self.page.set_viewport_size({'width':width, 'height':740})
+            self.page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+            self.assertIn('nav-compact', self.page.locator('.sidebar').get_attribute('class'))
             self.page.evaluate("scrollBy({top:-6,behavior:'instant'})")
             self.page.evaluate('() => new Promise(requestAnimationFrame)')
             self.assertIn('nav-compact', self.page.locator('.sidebar').get_attribute('class'))
             self.page.evaluate("scrollBy({top:-40,behavior:'instant'})")
             self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
+            midpoint = self.page.locator('.sidebar').evaluate('''element => {
+                const animations = element.getAnimations({subtree:true});
+                for (const animation of animations) {
+                    animation.pause();
+                    animation.currentTime = animation.effect.getTiming().duration / 2;
+                }
+                const bounds = element.getBoundingClientRect();
+                return {width:bounds.width, height:bounds.height,
+                    shadow:getComputedStyle(element).boxShadow,
+                    padding:parseFloat(getComputedStyle(element.querySelector('.nav-button')).paddingTop)};
+            }''')
+            self.page.screenshot(path=str(SCREENSHOTS / f'nav-expanding-{width}.png'))
+            self.page.locator('.sidebar').evaluate('element => element.getAnimations({subtree:true}).forEach(animation => animation.finish())')
+            width_progress = (midpoint['width'] - compact['width']) / (expanded['width'] - compact['width'])
+            height_progress = (midpoint['height'] - compact['height']) / (expanded['height'] - compact['height'])
+            self.assertAlmostEqual(width_progress, height_progress, delta=.06)
+            self.assertNotEqual(midpoint['shadow'], compact_shadow)
+            self.assertNotEqual(midpoint['shadow'], expanded_shadow)
+            self.assertGreater(midpoint['padding'], 3)
+            self.assertLess(midpoint['padding'], 6)
             self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
             self.page.screenshot(path=str(SCREENSHOTS / f'nav-expanded-{width}.png'))
         self.page.evaluate("scrollTo({top:400,behavior:'instant'})")

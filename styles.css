@@ -37,13 +37,13 @@ dialog{box-shadow:0 25px 100px #2b173029,inset 0 1px 0 var(--glass-highlight)}
 .topbar .icon-button,.sheet-header .icon-button{border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-highlight);border-radius:50%}
 dialog::backdrop,#discard-dialog::backdrop{-webkit-backdrop-filter:blur(5px)}
 @media(max-width:700px){
-	.sidebar{--nav-surface:rgba(252,250,255,.52);left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));width:auto;max-width:440px;margin-inline:auto;border:1px solid #a28bad38;border-radius:30px;background:#fcfbfd;box-shadow:0 4px 16px -8px #43314f26,inset 0 1px 0 #ffffffa6;backdrop-filter:none;-webkit-backdrop-filter:none;transition:max-width 320ms var(--glass-ease),left 320ms var(--glass-ease),right 320ms var(--glass-ease),box-shadow 320ms ease,background 320ms ease}
-	.sidebar.nav-compact{--nav-surface:rgba(250,245,255,.86);max-width:320px;left:max(32px,env(safe-area-inset-left));right:max(32px,env(safe-area-inset-right));box-shadow:0 10px 28px -8px #43314f59,0 2px 6px #43314f14,inset 0 1px 0 #ffffffe6}
+	.sidebar{--nav-surface:rgba(252,250,255,.52);--nav-duration:420ms;--nav-ease:cubic-bezier(.22,.61,.36,1);left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 2 * max(16px,env(safe-area-inset-left),env(safe-area-inset-right))));max-width:none;margin-inline:auto;border:1px solid #a28bad38;border-radius:30px;background:#fcfbfd;box-shadow:0 4px 16px -8px #43314f26,0 2px 6px #43314f00,inset 0 1px 0 #ffffffa6;backdrop-filter:none;-webkit-backdrop-filter:none;transition:width var(--nav-duration) var(--nav-ease),box-shadow var(--nav-duration) var(--nav-ease),background-color var(--nav-duration) var(--nav-ease)}
+	.sidebar.nav-compact{--nav-surface:rgba(250,245,255,.86);--nav-duration:320ms;width:min(320px,calc(100% - 2 * max(32px,env(safe-area-inset-left),env(safe-area-inset-right))));box-shadow:0 10px 28px -8px #43314f59,0 2px 6px #43314f14,inset 0 1px 0 #ffffffe6}
 	.navigation{--nav-index:0;position:relative;isolation:isolate;padding:6px;gap:4px}
 	.navigation:has([data-nav="routines"].active){--nav-index:1}
 	.navigation:has([data-nav="progress"].active){--nav-index:2}
 	.navigation::before{content:"";box-sizing:border-box;position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 20px)/3);border:1px solid #b79dc352;border-radius:24px;background:var(--lilac);box-shadow:inset 0 1px 1px #ffffffb3;transform:translateX(calc(var(--nav-index)*(100% + 4px)));transition:transform 340ms var(--glass-ease);pointer-events:none}
-	.nav-button{position:relative;z-index:1;min-width:0;height:54px;min-height:44px;padding:6px 4px;gap:4px;border-radius:24px;color:#514758;transition:height 320ms var(--glass-ease),gap 320ms var(--glass-ease),color 180ms ease}
+	.nav-button{position:relative;z-index:1;min-width:0;height:54px;min-height:44px;padding:6px 4px;gap:4px;border-radius:24px;color:#514758;transition:height var(--nav-duration) var(--nav-ease),gap var(--nav-duration) var(--nav-ease),padding var(--nav-duration) var(--nav-ease),color 180ms ease}
 	.nav-button svg{stroke-width:1.8}
 	.nav-button.active svg{stroke-width:2.2}
 	.sidebar.nav-compact .nav-button{height:46px;gap:2px;padding:3px 4px}
