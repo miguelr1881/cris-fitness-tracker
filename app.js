@@ -524,6 +524,47 @@ function moveProgress(direction) {
   render();
 }
 
+function bindAdaptiveNavigation() {
+  const bar = document.querySelector('.sidebar');
+  const mobile = matchMedia('(max-width:700px)');
+  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+  const position = () => Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight));
+  let previous = position();
+  let travel = 0;
+  let frame = 0;
+  let pressing = false;
+  const reset = () => {
+    bar.classList.remove('nav-compact');
+    previous = position();
+    travel = 0;
+  };
+  const update = () => {
+    frame = 0;
+    const current = position();
+    if (!mobile.matches || reduced.matches || sheet.open || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select') || bar.querySelector(':focus-visible')) { reset(); return; }
+    const delta = current - previous;
+    previous = current;
+    if (pressing) { travel = 0; return; }
+    if (current <= 24) { reset(); return; }
+    if (!delta) return;
+    travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
+    if (travel > 28 && current > 96) { bar.classList.add('nav-compact'); travel = 0; }
+    else if (travel < -14) { bar.classList.remove('nav-compact'); travel = 0; }
+  };
+  addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(update); }, {passive:true});
+  addEventListener('resize', reset, {passive:true});
+  mobile.addEventListener('change', reset);
+  reduced.addEventListener('change', reset);
+  bar.addEventListener('pointerdown', () => { pressing = true; });
+  addEventListener('pointerup', () => { pressing = false; });
+  addEventListener('pointercancel', () => { pressing = false; });
+  bar.addEventListener('focusin', event => { if (event.target.matches(':focus-visible')) reset(); });
+  new MutationObserver(() => { if (sheet.open) reset(); }).observe(sheet, {attributes:true, attributeFilter:['open']});
+  return reset;
+}
+
+const resetNavigation = bindAdaptiveNavigation();
+
 function navigate(next) {
   if (sheet.open && !closeSheet(false, () => navigate(next))) return;
   showingWorkout = false;
@@ -531,6 +572,7 @@ function navigate(next) {
   history.replaceState(null, '', t`#${view}`);
   render();
   scrollTo({ top: 0, behavior: 'instant' });
+  resetNavigation();
 }
 
 document.addEventListener('click', async event => {
@@ -547,6 +589,7 @@ document.addEventListener('click', async event => {
     case 'language': {
       try {
         setLanguage(button.dataset.language);
+        globalThis.criLaunch?.refreshUpdates();
         number = new Intl.NumberFormat(locale());
         render();
         settingsSheet();
@@ -719,6 +762,7 @@ cloud = createCloud({ getData: () => data, escape, icon, icons, openSheet, close
   apply: incoming => { data = incoming; showingWorkout = false; pendingExternalData = null; stopWorkoutTimer(); render(); },
 });
 if (!data.activeWorkout) stopWorkoutTimer();
+globalThis.criLaunch?.updates(() => !blocked && !sheet.open && !sheetDirty && !document.querySelector('dialog[open]') && !data.activeWorkout && !timer.running && !cloud?.loading && !pendingExternalData && !undoAction && !globalThis.criLaunch?.locked);
 if (!blocked) {
   const earned = unlockRewards(data, today);
   if (earned.rewardAwards.length > data.rewardAwards.length) commit(earned);

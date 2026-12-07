@@ -2,6 +2,10 @@ import json
 import base64
 import tempfile
 import unittest
+import re
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from datetime import date, timedelta
 from pathlib import Path
@@ -504,6 +508,136 @@ class DiaryTests(unittest.TestCase):
         with self.page.expect_download() as pending:
             self.page.get_by_role('button', name='Guardar imagen', exact=True).click()
         self.assertTrue(pending.value.suggested_filename.endswith('.png'))
+
+    def test_update_notice_waiting_guards_multitab_and_offline(self):
+        root = Path(__file__).resolve().parent
+        worker_source = (root / 'sw.js').read_text(encoding='utf-8')
+        revision = ['first']
+        class Handler(SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path.split('?')[0] == '/sw.js':
+                    source = re.sub(r"const VERSION = '[^']+';", "const VERSION = 'probe-%s';" % revision[0], worker_source).encode()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/javascript')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.end_headers()
+                    self.wfile.write(source)
+                else:
+                    super().do_GET()
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(root)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        context = self.browser.new_context(viewport={'width': 440, 'height': 956})
+        page = context.new_page()
+        page.on('pageerror', lambda error: self.errors.append(str(error)))
+        origin = f'http://127.0.0.1:{server.server_port}/'
+        try:
+            page.goto(origin)
+            page.locator('#launch-screen').wait_for(state='hidden')
+            page.get_by_role('button', name='Cerrar', exact=True).click()
+            page.evaluate('navigator.serviceWorker.ready.then(() => true)')
+            page.wait_for_function('!!navigator.serviceWorker.controller')
+            self.assertTrue(page.locator('.update-notice').is_hidden())
+            page.evaluate("async () => {const model=await import('./store.js');const state=model.makeDemo();state.rewards=[];state.rewardAwards=[];model.saveStore(state);}")
+            page.reload()
+            page.locator('#launch-screen').wait_for(state='hidden')
+            revision[0] = 'second'
+            page.evaluate('navigator.serviceWorker.getRegistration().then(reg => reg.update()).then(() => true)')
+            page.locator('#update-apply').wait_for()
+            for language in ['en', 'es']:
+                page.evaluate("async language => {const i18n=await import('./i18n.js');i18n.setLanguage(language);criLaunch.refreshUpdates();}", language)
+                self.assertEqual(page.locator('#update-apply').inner_text(), 'Update' if language == 'en' else 'Actualizar')
+                for width in [320, 440, 1440]:
+                    page.set_viewport_size({'width': width, 'height': 956})
+                    self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+            page.screenshot(path=str(SCREENSHOTS / 'update-notice-desktop.png'))
+            page.set_viewport_size({'width': 440, 'height': 956})
+            page.screenshot(path=str(SCREENSHOTS / 'update-notice-mobile.png'))
+            page.locator('#update-later').click()
+            self.assertTrue(page.locator('.update-notice').is_hidden())
+            page.evaluate("dispatchEvent(new Event('online'))")
+            page.locator('#update-apply').wait_for()
+            page.locator('[data-nav="routines"]').click()
+            page.locator('.routine-card').first.click()
+            page.get_by_role('button', name='Iniciar sesión', exact=True).click()
+            page.locator('#update-apply').click()
+            self.assertIn('Termina', page.locator('.update-notice').inner_text())
+            self.assertTrue(page.evaluate('navigator.serviceWorker.getRegistration().then(reg => !!reg.waiting)'))
+            page.evaluate("async () => {const model=await import('./store.js');const state=model.loadStore();state.activeWorkout=null;model.saveStore(state);}")
+            page.reload()
+            page.locator('#launch-screen').wait_for(state='hidden')
+            other = context.new_page()
+            other.on('pageerror', lambda error: self.errors.append(str(error)))
+            other.goto(origin)
+            other.locator('#launch-screen').wait_for(state='hidden')
+            if other.locator('#cloud-login-form').is_visible():
+                other.get_by_role('button', name='Cerrar', exact=True).click()
+            other.locator('.quick-action[data-type="flex"]').click()
+            other.locator('[name="notes"]').fill('Draft survives an update in another tab')
+            other.locator('#update-apply').evaluate('button => button.click()')
+            self.assertTrue(other.evaluate('navigator.serviceWorker.getRegistration().then(reg => !!reg.waiting)'))
+            other.evaluate("globalThis.updateWitness = true; navigator.serviceWorker.addEventListener('controllerchange', () => globalThis.updateChanged = true)")
+            before = page.evaluate("localStorage.getItem('cristina.diary.preview.v1')")
+            with page.expect_navigation():
+                page.locator('#update-apply').click()
+            page.locator('#launch-screen').wait_for(state='hidden')
+            other.wait_for_function('globalThis.updateChanged === true')
+            self.assertTrue(other.evaluate('globalThis.updateWitness'))
+            self.assertEqual(other.locator('[name="notes"]').input_value(), 'Draft survives an update in another tab')
+            self.assertTrue(page.locator('.update-notice').is_hidden())
+            self.assertEqual(page.evaluate("localStorage.getItem('cristina.diary.preview.v1')"), before)
+            context.set_offline(True)
+            page.reload()
+            page.locator('#launch-screen').wait_for(state='hidden')
+            self.assertTrue(page.locator('.routine-card').first.is_visible())
+        finally:
+            context.close()
+            server.shutdown()
+            server.server_close()
+
+    def test_navigation_scroll_compacts_and_restores(self):
+        before = self.stored()
+        self.page.emulate_media(reduced_motion='no-preference')
+        for width in [320, 402, 440]:
+            self.page.set_viewport_size({'width':width, 'height':740})
+            self.page.evaluate("scrollTo({top:0,behavior:'instant'})")
+            self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
+            self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
+            expanded = self.page.locator('.sidebar').bounding_box()
+            self.page.evaluate("scrollTo({top:240,behavior:'instant'})")
+            self.page.wait_for_function("document.querySelector('.sidebar').classList.contains('nav-compact')")
+            self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
+            compact = self.page.locator('.sidebar').bounding_box()
+            self.assertLess(compact['width'], expanded['width'])
+            self.assertLess(compact['height'], expanded['height'])
+            self.assertAlmostEqual(compact['x'] + compact['width']/2, width/2, delta=1)
+            for button in self.page.locator('.nav-button').all():
+                bounds = button.bounding_box()
+                self.assertGreaterEqual(bounds['height'], 44)
+                self.assertGreaterEqual(bounds['width'], 44)
+                self.assertFalse(button.evaluate('element => element.scrollWidth > element.clientWidth'))
+            self.page.screenshot(path=str(SCREENSHOTS / f'nav-compact-{width}.png'))
+            self.page.evaluate("scrollBy({top:-6,behavior:'instant'})")
+            self.page.evaluate('() => new Promise(requestAnimationFrame)')
+            self.assertIn('nav-compact', self.page.locator('.sidebar').get_attribute('class'))
+            self.page.evaluate("scrollBy({top:-40,behavior:'instant'})")
+            self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
+            self.page.wait_for_function("document.querySelector('.sidebar').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
+            self.page.screenshot(path=str(SCREENSHOTS / f'nav-expanded-{width}.png'))
+        self.page.evaluate("scrollTo({top:400,behavior:'instant'})")
+        self.page.wait_for_function("document.querySelector('.sidebar').classList.contains('nav-compact')")
+        self.page.locator('[data-nav="routines"]').click()
+        self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
+        self.assertEqual(self.page.locator('[data-nav="routines"]').get_attribute('aria-current'), 'page')
+        self.page.locator('[data-nav="diary"]').click()
+        self.page.emulate_media(reduced_motion='reduce')
+        self.page.evaluate("scrollTo({top:240,behavior:'instant'})")
+        self.page.evaluate('() => new Promise(requestAnimationFrame)')
+        self.assertNotIn('nav-compact', self.page.locator('.sidebar').get_attribute('class'))
+        self.assertEqual(self.stored(), before)
 
     def test_liquid_glass_navigation_and_sheets(self):
         before = self.stored()
@@ -1159,7 +1293,7 @@ class DiaryTests(unittest.TestCase):
             before = visit.evaluate("localStorage.getItem('cristina.diary.preview.v1')")
             result = visit.evaluate("""async () => {
                 const manifestURL = document.querySelector('link[rel="manifest"]').href;
-                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.10.0-'));
+                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.11.0-'));
                 const cache = await caches.open(cacheName);
                 await cache.put(manifestURL, new Response(JSON.stringify({name:'Cri',short_name:'Cri'}), {headers:{'Content-Type':'application/manifest+json'}}));
                 const old = await (await cache.match(manifestURL)).json();
@@ -1273,7 +1407,7 @@ class DiaryTests(unittest.TestCase):
                     dimensions = visit.evaluate("async source => { const image = new Image(); image.src = source; await image.decode(); return [image.naturalWidth,image.naturalHeight]; }", asset['src'])
                     expected = int(asset['sizes'].split('x')[0])
                     self.assertEqual(dimensions, [expected, expected])
-                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.10.0')
+                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.11.0')
                 self.assertEqual(visit.locator('link[rel="apple-touch-startup-image"]').count(), 4)
                 self.assertEqual(visit.get_by_role('button', name='Cerrar', exact=True).count(), 0)
                 visit.keyboard.press('Escape')

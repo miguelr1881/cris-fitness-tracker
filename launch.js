@@ -11,8 +11,69 @@ localizeDocument();
   entry.tabIndex = -1;
   document.body.append(entry);
   const offlineReady = 'serviceWorker' in navigator
-    ? navigator.serviceWorker.register('./sw.js', {scope:'./', updateViaCache:'none'}).then(() => navigator.serviceWorker.ready).catch(() => null)
+    ? navigator.serviceWorker.register('./sw.js', {scope:'./', updateViaCache:'none'}).then(registration => { watchUpdates(registration); return navigator.serviceWorker.ready; }).catch(() => null)
     : Promise.resolve(null);
+  let canUpdate = () => false;
+  let applyingUpdate = false;
+  let reloadReady = false;
+  let updateDeadline;
+  const updateNotice = document.createElement('section');
+  updateNotice.className = 'update-notice';
+  updateNotice.hidden = true;
+  updateNotice.setAttribute('aria-live', 'polite');
+  document.querySelector('.topbar').after(updateNotice);
+  function showUpdate(message = 'Hay una nueva versión disponible.') {
+    updateNotice.innerHTML = `<p>${t(message)}</p><div><button type="button" class="primary-button" id="update-apply">${t('Actualizar')}</button><button type="button" class="text-button" id="update-later">${t('Más tarde')}</button></div>`;
+    updateNotice.hidden = false;
+    updateNotice.querySelector('#update-later').onclick = () => { updateNotice.hidden = true; };
+    updateNotice.querySelector('#update-apply').onclick = () => {
+      if (!canUpdate()) { showUpdate('Termina la sesión y cierra la edición antes de actualizar.'); return; }
+      if (reloadReady) { location.reload(); return; }
+      const worker = updateRegistration?.waiting;
+      if (!worker) { updateNotice.hidden = true; void checkUpdate(); return; }
+      applyingUpdate = true;
+      updateNotice.querySelector('#update-apply').disabled = true;
+      updateDeadline = setTimeout(() => {
+        applyingUpdate = false;
+        showUpdate('No se pudo actualizar. Vuelve a intentarlo.');
+      }, 15000);
+      worker.postMessage({type:'SKIP_WAITING'});
+    };
+  }
+  let updateRegistration = null;
+  let updateCheck = null;
+  function checkUpdate() {
+    if (!updateRegistration || navigator.onLine === false || updateCheck) return updateCheck;
+    updateCheck = updateRegistration.update().catch(() => {}).finally(() => {
+      updateCheck = null;
+      if (!applyingUpdate && (updateRegistration.waiting || reloadReady)) showUpdate();
+    });
+    return updateCheck;
+  }
+  function watchUpdates(registration) {
+    updateRegistration = registration;
+    let controlled = !!navigator.serviceWorker.controller;
+    const offer = () => { if (navigator.serviceWorker.controller && registration.waiting) showUpdate(); };
+    const watchInstalling = () => {
+      const worker = registration.installing;
+      worker?.addEventListener('statechange', () => { if (worker.state === 'installed') offer(); });
+    };
+    offer();
+    watchInstalling();
+    registration.addEventListener('updatefound', watchInstalling);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!controlled) { controlled = true; return; }
+      reloadReady = true;
+      clearTimeout(updateDeadline);
+      const accepted = applyingUpdate;
+      applyingUpdate = false;
+      if (accepted && canUpdate()) location.reload();
+      else showUpdate();
+    });
+    addEventListener('online', checkUpdate);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkUpdate(); });
+    void checkUpdate();
+  }
   function gate(content, kind) {
     entry.innerHTML = t`<div class="entry-content">${content}</div>`;
     entry.dataset.kind = kind;
@@ -54,6 +115,8 @@ localizeDocument();
 
   globalThis.criLaunch = {
     guide,
+    updates: guard => { canUpdate = guard; },
+    refreshUpdates: () => { if (!updateNotice.hidden && !applyingUpdate) showUpdate(); },
     installed,
     offlineReady,
     installOnly,
