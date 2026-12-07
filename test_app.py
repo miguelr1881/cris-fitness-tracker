@@ -505,6 +505,54 @@ class DiaryTests(unittest.TestCase):
             self.page.get_by_role('button', name='Guardar imagen', exact=True).click()
         self.assertTrue(pending.value.suggested_filename.endswith('.png'))
 
+    def test_liquid_glass_navigation_and_sheets(self):
+        before = self.stored()
+        for width in [320, 402, 440, 700, 768, 1440]:
+            self.page.set_viewport_size({'width': width, 'height': 956})
+            for index, view in enumerate(['diary', 'routines', 'progress']):
+                self.page.locator(f'[data-nav="{view}"]').click()
+                self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                if width <= 700:
+                    geometry = self.page.locator('.navigation').evaluate('''element => {
+                        const lens = getComputedStyle(element, '::before');
+                        const active = element.querySelector('.active').getBoundingClientRect();
+                        const rect = element.getBoundingClientRect();
+                        const offset = new DOMMatrix(lens.transform).m41;
+                        return {index: getComputedStyle(element).getPropertyValue('--nav-index').trim(),
+                            x: rect.x + parseFloat(lens.left) + offset, width: parseFloat(lens.width),
+                            activeX: active.x, activeWidth: active.width, bottom: rect.bottom,
+                            transition: lens.transitionDuration};
+                    }''')
+                    self.assertEqual(geometry['index'], str(index))
+                    self.assertAlmostEqual(geometry['x'], geometry['activeX'], delta=1)
+                    self.assertAlmostEqual(geometry['width'], geometry['activeWidth'], delta=1)
+                    self.assertLess(geometry['bottom'], 956)
+                    self.assertEqual(geometry['transition'], '0s')
+            self.page.locator('[data-nav="diary"]').click()
+        self.page.set_viewport_size({'width': 440, 'height': 956})
+        glass = "element => {const style=getComputedStyle(element);return style.backdropFilter || style.webkitBackdropFilter;}"
+        self.assertIn('blur(24px)', self.page.locator('.sidebar').evaluate(glass))
+        self.page.screenshot(path=str(SCREENSHOTS / 'glass-diary-440.png'), full_page=True)
+        self.page.locator('.quick-action[data-type="flex"]').click()
+        self.assertEqual(self.page.locator('.sidebar').evaluate(glass), 'none')
+        self.assertIn('blur(18px)', self.page.locator('.sheet-header').evaluate(glass))
+        self.assertFalse(self.page.locator('#sheet').evaluate('element => element.scrollWidth > element.clientWidth'))
+        self.page.screenshot(path=str(SCREENSHOTS / 'glass-sheet-440.png'))
+        self.page.emulate_media(contrast='more')
+        self.assertEqual(self.page.locator('.sheet-header').evaluate(glass), 'none')
+        self.assertEqual(self.page.locator('.navigation').evaluate("element => getComputedStyle(element,'::before').display"), 'none')
+        self.page.get_by_role('button', name='Cerrar', exact=True).click()
+        self.page.get_by_role('button', name='Salir sin guardar', exact=True).click()
+        self.assertEqual(self.page.locator('.sidebar').evaluate(glass), 'none')
+        self.page.emulate_media(contrast='no-preference', reduced_motion='no-preference')
+        self.assertEqual(self.page.locator('.navigation').evaluate("element => getComputedStyle(element,'::before').transitionDuration"), '0.34s')
+        self.page.locator('[data-nav="routines"]').click()
+        self.page.locator('[data-nav="progress"]').click()
+        self.page.locator('[data-nav="diary"]').click()
+        self.page.wait_for_function("document.querySelector('.navigation').getAnimations({subtree:true}).every(animation => animation.playState === 'finished')")
+        self.assertEqual(self.page.locator('[data-nav="diary"]').get_attribute('class'), 'nav-button active')
+        self.assertEqual(self.stored(), before)
+
     def test_responsive_views_and_screenshots(self):
         self.assertIn("cristina's fitness", self.page.title())
         self.assertIn('kcal totales', self.page.locator('.week-summary').inner_text())
@@ -1111,7 +1159,7 @@ class DiaryTests(unittest.TestCase):
             before = visit.evaluate("localStorage.getItem('cristina.diary.preview.v1')")
             result = visit.evaluate("""async () => {
                 const manifestURL = document.querySelector('link[rel="manifest"]').href;
-                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.9.2-'));
+                const cacheName = (await caches.keys()).find(key => key.startsWith('cri-shell-0.10.0-'));
                 const cache = await caches.open(cacheName);
                 await cache.put(manifestURL, new Response(JSON.stringify({name:'Cri',short_name:'Cri'}), {headers:{'Content-Type':'application/manifest+json'}}));
                 const old = await (await cache.match(manifestURL)).json();
@@ -1225,7 +1273,7 @@ class DiaryTests(unittest.TestCase):
                     dimensions = visit.evaluate("async source => { const image = new Image(); image.src = source; await image.decode(); return [image.naturalWidth,image.naturalHeight]; }", asset['src'])
                     expected = int(asset['sizes'].split('x')[0])
                     self.assertEqual(dimensions, [expected, expected])
-                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.9.2')
+                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.10.0')
                 self.assertEqual(visit.locator('link[rel="apple-touch-startup-image"]').count(), 4)
                 self.assertEqual(visit.get_by_role('button', name='Cerrar', exact=True).count(), 0)
                 visit.keyboard.press('Escape')
