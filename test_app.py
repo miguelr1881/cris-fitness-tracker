@@ -547,12 +547,21 @@ class DiaryTests(unittest.TestCase):
             revision[0] = 'second'
             page.evaluate('navigator.serviceWorker.getRegistration().then(reg => reg.update()).then(() => true)')
             page.locator('#update-apply').wait_for()
+            page.wait_for_function("document.querySelector('.update-notice').getAnimations().every(animation => animation.playState === 'finished')")
             for language in ['en', 'es']:
                 page.evaluate("async language => {const i18n=await import('./i18n.js');i18n.setLanguage(language);criLaunch.refreshUpdates();}", language)
                 self.assertEqual(page.locator('#update-apply').inner_text(), 'Update' if language == 'en' else 'Actualizar')
                 for width in [320, 440, 1440]:
                     page.set_viewport_size({'width': width, 'height': 956})
                     self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+                    notice = page.locator('.update-notice')
+                    self.assertEqual(notice.evaluate('element => getComputedStyle(element).position'), 'fixed')
+                    bounds = notice.bounding_box()
+                    self.assertGreater(bounds['y'], 956 / 2)
+                    if width <= 700:
+                        self.assertLessEqual(bounds['y'] + bounds['height'], page.locator('.sidebar').bounding_box()['y'])
+                    for button in notice.locator('button').all():
+                        self.assertGreaterEqual(button.bounding_box()['height'], 44)
             page.screenshot(path=str(SCREENSHOTS / 'update-notice-desktop.png'))
             page.set_viewport_size({'width': 440, 'height': 956})
             page.screenshot(path=str(SCREENSHOTS / 'update-notice-mobile.png'))
@@ -1435,7 +1444,8 @@ class DiaryTests(unittest.TestCase):
                     dimensions = visit.evaluate("async source => { const image = new Image(); image.src = source; await image.decode(); return [image.naturalWidth,image.naturalHeight]; }", asset['src'])
                     expected = int(asset['sizes'].split('x')[0])
                     self.assertEqual(dimensions, [expected, expected])
-                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), 'apple-touch-icon.png?v=0.11.0')
+                version = visit.evaluate("async () => (await import('./store.js')).VERSION")
+                self.assertEqual(visit.locator('link[rel="apple-touch-icon"]').get_attribute('href'), f'apple-touch-icon.png?v={version}')
                 self.assertEqual(visit.locator('link[rel="apple-touch-startup-image"]').count(), 4)
                 self.assertEqual(visit.get_by_role('button', name='Cerrar', exact=True).count(), 0)
                 visit.keyboard.press('Escape')

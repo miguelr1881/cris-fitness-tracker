@@ -10,6 +10,7 @@ localizeDocument();
   entry.hidden = true;
   entry.tabIndex = -1;
   document.body.append(entry);
+  const initiallyControlled = !!navigator.serviceWorker?.controller;
   const offlineReady = 'serviceWorker' in navigator
     ? navigator.serviceWorker.register('./sw.js', {scope:'./', updateViaCache:'none'}).then(registration => { watchUpdates(registration); return navigator.serviceWorker.ready; }).catch(() => null)
     : Promise.resolve(null);
@@ -22,8 +23,9 @@ localizeDocument();
   updateNotice.hidden = true;
   updateNotice.setAttribute('aria-live', 'polite');
   document.querySelector('.topbar').after(updateNotice);
-  function showUpdate(message = 'Hay una nueva versión disponible.') {
-    updateNotice.innerHTML = `<p>${t(message)}</p><div><button type="button" class="primary-button" id="update-apply">${t('Actualizar')}</button><button type="button" class="text-button" id="update-later">${t('Más tarde')}</button></div>`;
+  function showUpdate(message = 'Nueva versión disponible') {
+    updateNotice.innerHTML = `<span class="update-icon" aria-hidden="true"><i data-lucide="rotate-ccw"></i></span><p>${t(message)}</p><button type="button" class="update-action" id="update-apply">${t('Actualizar')}</button><button type="button" class="update-close" id="update-later" aria-label="${t('Más tarde')}" title="${t('Más tarde')}">×</button>`;
+    globalThis.lucide?.createIcons();
     updateNotice.hidden = false;
     updateNotice.querySelector('#update-later').onclick = () => { updateNotice.hidden = true; };
     updateNotice.querySelector('#update-apply').onclick = () => {
@@ -52,7 +54,7 @@ localizeDocument();
   }
   function watchUpdates(registration) {
     updateRegistration = registration;
-    let controlled = !!navigator.serviceWorker.controller;
+    let controlled = initiallyControlled;
     const offer = () => { if (navigator.serviceWorker.controller && registration.waiting) showUpdate(); };
     const watchInstalling = () => {
       const worker = registration.installing;
