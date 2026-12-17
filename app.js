@@ -102,7 +102,7 @@ function render() {
   });
   document.querySelector('#data-label').textContent = data.demo ? t('Vista previa · datos de ejemplo') : t('Guardado local · sin conexión a la nube');
   document.querySelector('#app-version').textContent = t`v${VERSION}`;
-  main.innerHTML = t`<div class="view-enter">${showingWorkout && data.activeWorkout ? training.view() : view === 'diary' ? diaryView() : view === 'routines' ? routinesView() : progressView()}</div>`;
+  main.innerHTML = t`<div>${showingWorkout && data.activeWorkout ? training.view() : view === 'diary' ? diaryView() : view === 'routines' ? routinesView() : progressView()}</div>`;
   const resume = data.activeWorkout && !showingWorkout ? t`<button class="resume-session" data-action="resume-workout">${icon('play')}<span>${escape(data.activeWorkout.title)}<small>Sesión en curso</small></span>${icon('arrow-right')}</button>` : '';
   if (resume) main.insertAdjacentHTML('afterbegin', resume);
   document.title = t`cristina\x27s fitness · ${view === 'diary' ? t('Mi diario') : view === 'routines' ? t('Mis rutinas') : t('Mi progreso')}`;
@@ -144,23 +144,27 @@ function calendarView() {
   return t`<section class="calendar-section" aria-label="Calendario de actividades"><div class="section-top"><h2 class="calendar-title">${escape(monthLabel(calendarAnchor))}</h2><div class="calendar-controls"><button class="icon-button" data-action="calendar-prev" aria-label="Periodo anterior" title="Periodo anterior">${icon('chevron-left')}</button><button class="icon-button" data-action="calendar-next" aria-label="Periodo siguiente" title="Periodo siguiente">${icon('chevron-right')}</button></div></div><div class="weekdays" aria-hidden="true">${weekdays().map(label => t`<span>${label}</span>`).join('')}</div><div class="calendar-grid">${cells}</div><div class="calendar-bottom"><span>${expandedCalendar ? t('CALENDARIO MENSUAL') : t('DOS SEMANAS')}</span><button class="text-button" data-action="toggle-calendar" aria-expanded="${expandedCalendar}">${expandedCalendar ? t('Ver menos') : t('Ver mes')}${icon(expandedCalendar ? 'chevron-up' : 'chevron-down')}</button></div></section>`;
 }
 
-function diaryView() {
+function dayView() {
   const entries = data.activities.filter(activity => activity.date === selectedDate);
+  return t`<section class="day-section" aria-label="Actividades del día"><div class="section-top"><h2 class="day-title">${escape(dayLabel(selectedDate))}</h2><span class="count-label">${entries.length ? t`${entries.length} ${entries.length === 1 ? t('actividad') : t('actividades')}` : t('Sin actividades')}</span></div><div class="activity-list">${entries.length ? entries.map(activity => activityRow(activity)).join('') : t`<div class="empty-state">${icon('sun')}<h3>Sin actividades</h3><p>${selectedDate > today ? t('Fecha futura') : ''}</p><button class="text-button" data-action="new-activity">${icon('plus')}Registrar actividad</button></div>`}</div></section>`;
+}
+
+function diaryView() {
   const weekly = summarize(data, 'week', selectedDate);
   const weekStart = periodRange('week', selectedDate).start;
   const days = Array.from({ length: 7 }, (_, index) => {
     const key = shiftDate(weekStart, index);
     const daily = data.activities.filter(activity => activity.date === key);
     const segments = Object.keys(TYPES).map(type => ({ type,
-      minutes: daily.filter(activity => activity.type === type).reduce((sum, activity) => sum + (activity.minutes ?? 0), 0),
-    })).filter(segment => segment.minutes > 0);
-    const minutes = segments.reduce((sum, segment) => sum + segment.minutes, 0);
-    return { key, minutes, segments };
+      calories: daily.filter(activity => activity.type === type).reduce((sum, activity) => sum + (activity.calories ?? 0), 0),
+    })).filter(segment => segment.calories > 0);
+    const calories = segments.reduce((sum, segment) => sum + segment.calories, 0);
+    return { key, calories, segments };
   });
-  const maximum = Math.max(60, ...days.map(day => day.minutes));
+  const maximum = Math.max(1, ...days.map(day => day.calories));
   return t`${heading(t('Mi diario'), formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' }), '')}
-    <div class="dashboard-grid"><div>${calendarView()}<section class="day-section" aria-label="Actividades del día"><div class="section-top"><h2 class="day-title">${escape(dayLabel(selectedDate))}</h2><span class="count-label">${entries.length ? t`${entries.length} ${entries.length === 1 ? t('actividad') : t('actividades')}` : t('Sin actividades')}</span></div><div class="activity-list">${entries.length ? entries.map(activity => activityRow(activity)).join('') : t`<div class="empty-state">${icon('sun')}<h3>Sin actividades</h3><p>${selectedDate > today ? t('Fecha futura') : ''}</p><button class="text-button" data-action="new-activity">${icon('plus')}Registrar actividad</button></div>`}</div></section><p class="quick-title">REGISTRAR</p><div class="quick-actions">${Object.entries(TYPES).map(([key, type]) => t`<button class="quick-action" data-action="new-activity" data-type="${key}">${icon(type.icon)}<span>${escape(t(type.label))}</span></button>`).join('')}</div><p class="daily-note">Cristina · Diario de actividad</p></div>
-    <aside class="diary-aside"><section class="week-summary"><h3 class="aside-heading">${selectedDate >= periodRange('week', today).start && selectedDate <= periodRange('week', today).end ? t('Tu semana') : t('Esa semana')}${icon('sprout')}</h3><div class="week-layout"><div><p class="weekly-number">${weekly.sessions}<span>${weekly.sessions === 1 ? t('actividad') : t('actividades')}</span></p><div class="summary-mini"><div><strong>${number.format(weekly.calories)}</strong><small>kcal${weekly.missingCalories ? t(' registradas*') : t(' totales')}</small></div><div><strong>${weekly.days}</strong><small>días activos</small></div></div></div><div class="bars" aria-label="Minutos de actividad por día">${days.map((day, index) => t`<div class="bar-column" title="${escape(day.key)}: ${day.minutes} min"><div class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.minutes / maximum * 100}%" title="${escape(t(TYPES[segment.type].label))}: ${segment.minutes} min"></span>`).join('')}</div><span>${weekdays()[index]}</span></div>`).join('')}</div></div>${weekly.missingCalories ? t('<p class="muted-copy">* Hay actividades sin calorías registradas.</p>') : ''}</section></aside></div>`;
+    <div class="dashboard-grid"><div>${calendarView()}${dayView()}<p class="quick-title">REGISTRAR</p><div class="quick-actions">${Object.entries(TYPES).map(([key, type]) => t`<button class="quick-action" data-action="new-activity" data-type="${key}">${icon(type.icon)}<span>${escape(t(type.label))}</span></button>`).join('')}</div><p class="daily-note">Cristina · Diario de actividad</p></div>
+    <aside class="diary-aside"><section class="week-summary"><h3 class="aside-heading">${selectedDate >= periodRange('week', today).start && selectedDate <= periodRange('week', today).end ? t('Tu semana') : t('Esa semana')}${icon('sprout')}</h3><div class="week-layout"><div><p class="weekly-number">${weekly.sessions}<span>${weekly.sessions === 1 ? t('actividad') : t('actividades')}</span></p><div class="summary-mini"><div><strong>${number.format(weekly.calories)}</strong><small>kcal${weekly.missingCalories ? t(' registradas*') : t(' totales')}</small></div><div><strong>${weekly.days}</strong><small>días activos</small></div></div></div><div class="bars" role="group" aria-label="Calorías registradas por día">${days.map((day, index) => t`<div class="bar-column" title="${escape(day.key)}: ${day.calories} kcal"><div class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.calories / maximum * 100}%" title="${escape(t(TYPES[segment.type].label))}: ${segment.calories} kcal"></span>`).join('')}</div><span>${weekdays()[index]}</span></div>`).join('')}</div></div>${weekly.missingCalories ? t('<p class="muted-copy">* Hay actividades sin calorías registradas.</p>') : ''}</section></aside></div>`;
 }
 
 function routinesView() {
@@ -510,12 +514,34 @@ async function shareSheet() {
   shareBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }
 
+function selectDay(button) {
+  const date = button.dataset.date;
+  if (selectedDate === date) return;
+  const week = periodRange('week', selectedDate);
+  selectedDate = date;
+  const previous = main.querySelector('.calendar-day.selected');
+  previous?.classList.remove('selected');
+  previous?.setAttribute('aria-pressed', 'false');
+  button.classList.add('selected');
+  button.setAttribute('aria-pressed', 'true');
+  main.querySelector('.day-section').outerHTML = dayView();
+  if (date < week.start || date > week.end) {
+    const updated = document.createElement('template');
+    updated.innerHTML = diaryView();
+    main.querySelector('.week-summary').replaceWith(updated.content.querySelector('.week-summary'));
+  }
+  icons();
+}
+
 function moveCalendar(direction) {
   if (expandedCalendar) {
     const date = parseDate(calendarAnchor);
     calendarAnchor = dateKey(new Date(date.getFullYear(), date.getMonth() + direction, 1));
   } else calendarAnchor = shiftDate(calendarAnchor, direction * 14);
-  render();
+  const updated = document.createElement('template');
+  updated.innerHTML = calendarView();
+  main.querySelector('.calendar-title').textContent = updated.content.querySelector('.calendar-title').textContent;
+  main.querySelector('.calendar-grid').replaceWith(updated.content.querySelector('.calendar-grid'));
 }
 
 function moveProgress(direction) {
@@ -587,7 +613,10 @@ function navigate(next) {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.dataset.nav) { navigate(button.dataset.nav); return; }
+  if (button.dataset.nav) {
+    if (button.dataset.nav !== view || showingWorkout) navigate(button.dataset.nav);
+    return;
+  }
   const action = button.dataset.action;
   if (!action) return;
   if (await training.action(action, button)) return;
@@ -611,7 +640,7 @@ document.addEventListener('click', async event => {
     case 'install-app': void globalThis.criLaunch?.install(); break;
     case 'discard-stay': discardDialog.close(); afterDiscard = null; break;
     case 'discard-leave': { const continuation = afterDiscard; closeSheet(true); continuation?.(); break; }
-    case 'select-day': selectedDate = button.dataset.date; render(); break;
+    case 'select-day': selectDay(button); break;
     case 'calendar-prev': moveCalendar(-1); break;
     case 'calendar-next': moveCalendar(1); break;
     case 'toggle-calendar': expandedCalendar = !expandedCalendar; render(); break;

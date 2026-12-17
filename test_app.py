@@ -71,17 +71,17 @@ class DiaryTests(unittest.TestCase):
         self.page.get_by_role('button', name='Iniciar sesión', exact=True).click()
         self.page.wait_for_selector('.workout')
 
-    def test_week_bars_use_activity_colors_and_minutes(self):
+    def test_week_bars_use_activity_colors_and_calories(self):
         self.page.evaluate("""async () => {
             const model = await import('./store.js');
             const state = model.loadStore();
             const start = model.periodRange('week', model.dateKey()).start;
-            const entries = [[0,'gym',30],[1,'barre',60],[2,'swim',50],[3,'heat',60],
-                [4,'cardio',20],[5,'gym',60],[5,'swim',30],[5,'gym',30],
-                [5,'flex',30],[5,'cardio',0],[5,'cardio',null],[6,'gym',0]];
-            state.activities = entries.map(([offset,type,minutes],index) => ({
-                ...state.activities[0], id:`bar-test-${index}`, type, minutes,
-                date:model.shiftDate(start,offset), calories:0, notes:''
+            const entries = [[0,'gym',250],[1,'barre',180],[2,'swim',150],[3,'heat',300],
+                [4,'cardio',100],[5,'gym',200],[5,'swim',100],[5,'gym',100],
+                [5,'flex',100],[5,'cardio',0],[5,'cardio',null],[6,'gym',null]];
+            state.activities = entries.map(([offset,type,calories],index) => ({
+                ...state.activities[0], id:`bar-test-${index}`, type, minutes:60,
+                date:model.shiftDate(start,offset), calories, notes:''
             }));
             model.saveStore(state);
         }""")
@@ -103,8 +103,19 @@ class DiaryTests(unittest.TestCase):
         self.assertAlmostEqual(mixed.locator('.bar-fill.swim').evaluate('element => parseFloat(element.style.height)'), 20)
         self.assertAlmostEqual(mixed.locator('.bar-fill.flex').evaluate('element => parseFloat(element.style.height)'), 20)
         self.assertEqual(mixed.locator('.bar-fill.flex').evaluate('element => getComputedStyle(element).backgroundColor'), 'rgb(120, 170, 163)')
-        self.assertIn('150 min', mixed.get_attribute('title'))
+        self.assertIn('500 kcal', mixed.get_attribute('title'))
+        self.assertIn('300 kcal', mixed.locator('.bar-fill.gym').get_attribute('title'))
+        self.assertAlmostEqual(columns.first.locator('.bar-fill').evaluate('element => parseFloat(element.style.height)'), 50)
         self.assertEqual(columns.nth(6).locator('.bar-fill').count(), 0)
+        calendar = self.page.locator('.calendar-section').element_handle()
+        summary = self.page.locator('.week-summary').element_handle()
+        self.page.locator('.calendar-day').nth(12).click()
+        self.assertTrue(summary.evaluate('element => element.isConnected'))
+        self.page.locator('.calendar-day').first.click()
+        self.assertEqual(columns.locator('.bar-fill').count(), 0)
+        self.assertTrue(calendar.evaluate('element => element.isConnected'))
+        self.page.locator('.calendar-day').nth(12).click()
+        self.assertIn('500 kcal', mixed.get_attribute('title'))
         for width in [320,402,1440]:
             self.page.set_viewport_size({'width':width,'height':874})
             self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
@@ -606,6 +617,20 @@ class DiaryTests(unittest.TestCase):
             context.close()
             server.shutdown()
             server.server_close()
+
+    def test_diary_interactions_keep_view_still(self):
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.page.set_viewport_size({'width':440, 'height':740})
+        self.page.evaluate("scrollTo({top:80,behavior:'instant'})")
+        for selector in ['.calendar-day:not(.selected)', '[data-action="calendar-prev"]',
+                         '[data-action="calendar-next"]', '[data-action="toggle-calendar"]',
+                         '[data-nav="diary"]']:
+            self.page.locator(selector).first.click()
+            self.assertEqual(self.page.evaluate('scrollY'), 80, selector)
+            animations = self.page.evaluate('''() => document.querySelector('main').getAnimations({subtree:true})
+                .map(animation => animation.animationName)''')
+            self.assertNotIn('view-enter', animations, selector)
+            self.assertNotIn('bar-reveal', animations, selector)
 
     def test_navigation_scroll_compacts_and_restores(self):
         before = self.stored()

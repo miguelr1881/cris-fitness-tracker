@@ -12,7 +12,7 @@ const english = {
   "MI DIARIO": "MY DIARY", "MI DIARIO DE MOVIMIENTO": "MY ACTIVITY DIARY", "Mi actividad.": "My activity.", "Mi resumen": "My summary",
   "Registrar actividad": "Log activity", "Registrar": "Log", "REGISTRAR": "LOG", "Actividad": "Activity", "actividad": "activity", "actividades": "activities",
   "Actividades del día": "Daily activities", "Hoy": "Today", "Sin actividades": "No activities", "Fecha futura": "Future date",
-  "Tu semana": "Your week", "Esa semana": "That week", "días activos": "active days", "Minutos de actividad por día": "Activity minutes per day",
+  "Tu semana": "Your week", "Esa semana": "That week", "días activos": "active days", "Calorías registradas por día": "Recorded calories per day",
   "Calendario de actividades": "Activity calendar", "Periodo anterior": "Previous period", "Periodo siguiente": "Next period", "CALENDARIO MENSUAL": "MONTHLY CALENDAR", "DOS SEMANAS": "TWO WEEKS", "Ver menos": "Show less", "Ver mes": "Show month",
   "Barré": "Barre", "Barré HIT": "Barre HIT", "Gimnasio": "Gym", "GIMNASIO": "GYM", "Piscina": "Swimming",
   "kcal totales": "total kcal", "totales": "total", "kcal registradas*": "recorded kcal*", "registradas*": "recorded*", "sin kcal": "no kcal",

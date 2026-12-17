@@ -42,6 +42,7 @@ body:has(dialog[open]) .update-notice{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.update-notice{animation:none}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.update-notice{background:var(--paper);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @keyframes update-in{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
+.week-summary .bar-fill{animation:none}
 .sheet-header,.sheet-footer{background:#fcfbfd}
 dialog{box-shadow:0 25px 100px #2b173029,inset 0 1px 0 var(--glass-highlight)}
 .topbar .icon-button,.sheet-header .icon-button{border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-highlight);border-radius:50%}
