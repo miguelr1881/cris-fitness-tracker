@@ -4,6 +4,8 @@ Diario personal de Barre, piscina, gimnasio, HIIT, Flex y Cardio. HTML, CSS y Ja
 
 ## Estado
 
+Version 0.11.4: las barras semanales con actividad abren el dia correspondiente con desplazamiento suave, incluso si no se anotaron kcal. Las barras de dias sin actividad quedan desactivadas. El calendario permite elegir cualquier fecha. Se respeta la preferencia de movimiento reducido.
+
 Version 0.11.3: las barras semanales muestran las kcal registradas por dia, apiladas por actividad y en proporcion al dia con mas kcal de esa semana. Sin estimaciones a partir de la duracion. Al elegir una fecha se conserva el calendario y solo se actualiza el resumen si cambia la semana. Se evita repetir la animacion de entrada y tocar la pestana activa conserva el scroll. Se mantiene el aviso flotante de 0.11.2.
 
 Version 0.11.2: aviso de actualizacion flotante inferior inspirado en DEX, con cristal, entrada suave y accion compacta. Conserva idiomas, accesibilidad, proteccion de trabajo pendiente y la navegacion suave de0.11.1. Actualizacion consentida, aplazar, borradores de otra ventana y recarga offline comprobados en contextos aislados. Pendiente validar Safari/PWA en iPhone fisico.

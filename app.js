@@ -159,12 +159,16 @@ function diaryView() {
       calories: daily.filter(activity => activity.type === type).reduce((sum, activity) => sum + (activity.calories ?? 0), 0),
     })).filter(segment => segment.calories > 0);
     const calories = segments.reduce((sum, segment) => sum + segment.calories, 0);
-    return { key, calories, segments };
+    return { key, calories, segments, hasActivity: daily.length > 0 };
   });
   const maximum = Math.max(1, ...days.map(day => day.calories));
   return t`${heading(t('Mi diario'), formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' }), '')}
     <div class="dashboard-grid"><div>${calendarView()}${dayView()}<p class="quick-title">REGISTRAR</p><div class="quick-actions">${Object.entries(TYPES).map(([key, type]) => t`<button class="quick-action" data-action="new-activity" data-type="${key}">${icon(type.icon)}<span>${escape(t(type.label))}</span></button>`).join('')}</div><p class="daily-note">Cristina · Diario de actividad</p></div>
-    <aside class="diary-aside"><section class="week-summary"><h3 class="aside-heading">${selectedDate >= periodRange('week', today).start && selectedDate <= periodRange('week', today).end ? t('Tu semana') : t('Esa semana')}${icon('sprout')}</h3><div class="week-layout"><div><p class="weekly-number">${weekly.sessions}<span>${weekly.sessions === 1 ? t('actividad') : t('actividades')}</span></p><div class="summary-mini"><div><strong>${number.format(weekly.calories)}</strong><small>kcal${weekly.missingCalories ? t(' registradas*') : t(' totales')}</small></div><div><strong>${weekly.days}</strong><small>días activos</small></div></div></div><div class="bars" role="group" aria-label="Calorías registradas por día">${days.map((day, index) => t`<div class="bar-column" title="${escape(day.key)}: ${day.calories} kcal"><div class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.calories / maximum * 100}%" title="${escape(t(TYPES[segment.type].label))}: ${segment.calories} kcal"></span>`).join('')}</div><span>${weekdays()[index]}</span></div>`).join('')}</div></div>${weekly.missingCalories ? t('<p class="muted-copy">* Hay actividades sin calorías registradas.</p>') : ''}</section></aside></div>`;
+    <aside class="diary-aside"><section class="week-summary"><h3 class="aside-heading">${selectedDate >= periodRange('week', today).start && selectedDate <= periodRange('week', today).end ? t('Tu semana') : t('Esa semana')}${icon('sprout')}</h3><div class="week-layout"><div><p class="weekly-number">${weekly.sessions}<span>${weekly.sessions === 1 ? t('actividad') : t('actividades')}</span></p><div class="summary-mini"><div><strong>${number.format(weekly.calories)}</strong><small>kcal${weekly.missingCalories ? t(' registradas*') : t(' totales')}</small></div><div><strong>${weekly.days}</strong><small>días activos</small></div></div></div><div class="bars" role="group" aria-label="Calorías registradas por día">${days.map((day, index) => t`
+      <button type="button" class="bar-column" data-action="open-bar-day" data-bar-date="${day.key}" ${day.hasActivity ? '' : 'disabled'} aria-pressed="${day.key === selectedDate}" aria-label="${escape(formatDate(day.key, {weekday:'long', day:'numeric', month:'long'}))}: ${day.hasActivity ? t`${day.calories} kcal` : t('Sin actividades')}" title="${escape(day.key)}: ${day.calories} kcal">
+        <span class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.calories / maximum * 100}%" title="${escape(t(TYPES[segment.type].label))}: ${segment.calories} kcal"></span>`).join('')}</span>
+        <span>${weekdays()[index]}</span>
+      </button>`).join('')}</div></div>${weekly.missingCalories ? t('<p class="muted-copy">* Hay actividades sin calorías registradas.</p>') : ''}</section></aside></div>`;
 }
 
 function routinesView() {
@@ -529,8 +533,23 @@ function selectDay(button) {
     const updated = document.createElement('template');
     updated.innerHTML = diaryView();
     main.querySelector('.week-summary').replaceWith(updated.content.querySelector('.week-summary'));
+  } else {
+    main.querySelectorAll('.bar-column').forEach(bar => bar.setAttribute('aria-pressed', String(bar.dataset.barDate === date)));
   }
   icons();
+}
+
+function openBarDay(date) {
+  const selector = `.calendar-day[data-date="${date}"]`;
+  if (!main.querySelector(selector)) {
+    calendarAnchor = date;
+    refreshCalendarGrid();
+  }
+  const day = main.querySelector(selector);
+  selectDay(day);
+  const title = main.querySelector('.day-title');
+  const target = day.getBoundingClientRect().top < 0 ? day : title;
+  target.scrollIntoView({block:'nearest', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 
 function moveCalendar(direction) {
@@ -538,6 +557,10 @@ function moveCalendar(direction) {
     const date = parseDate(calendarAnchor);
     calendarAnchor = dateKey(new Date(date.getFullYear(), date.getMonth() + direction, 1));
   } else calendarAnchor = shiftDate(calendarAnchor, direction * 14);
+  refreshCalendarGrid();
+}
+
+function refreshCalendarGrid() {
   const updated = document.createElement('template');
   updated.innerHTML = calendarView();
   main.querySelector('.calendar-title').textContent = updated.content.querySelector('.calendar-title').textContent;
@@ -641,6 +664,7 @@ document.addEventListener('click', async event => {
     case 'discard-stay': discardDialog.close(); afterDiscard = null; break;
     case 'discard-leave': { const continuation = afterDiscard; closeSheet(true); continuation?.(); break; }
     case 'select-day': selectDay(button); break;
+    case 'open-bar-day': if (!button.disabled) openBarDay(button.dataset.barDate); break;
     case 'calendar-prev': moveCalendar(-1); break;
     case 'calendar-next': moveCalendar(1); break;
     case 'toggle-calendar': expandedCalendar = !expandedCalendar; render(); break;

@@ -43,6 +43,22 @@ body:has(dialog[open]) .update-notice{visibility:hidden}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.update-notice{background:var(--paper);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @keyframes update-in{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
 .week-summary .bar-fill{animation:none}
+.week-summary .bars{gap:0}
+.bars .bar-column{min-width:0;padding:0;border-radius:6px}
+.bar-column .bar-track{width:72%;transition:box-shadow 180ms ease}
+.bar-column:disabled{pointer-events:none}
+.bar-column:enabled[aria-pressed=true] .bar-track{box-shadow:0 0 0 1px var(--paper),0 0 0 2px var(--purple-dark)}
+.bar-column:enabled[aria-pressed=true]>span:last-child{color:var(--purple-dark);font-weight:750}
+.bar-column:focus-visible{outline:2px solid var(--purple-dark);outline-offset:1px}
+.calendar-day,.day-title{scroll-margin-top:calc(16px + env(safe-area-inset-top))}
+.day-title{scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom))}
+@media(max-width:700px){
+	.week-summary .week-layout{grid-template-columns:minmax(0,1fr);gap:18px}
+	.week-layout>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+	.week-layout .summary-mini{margin-top:0;gap:18px}
+	.week-summary .bars{width:100%;max-width:380px;justify-self:center}
+	.bar-column .bar-track{max-width:24px}
+}
 .sheet-header,.sheet-footer{background:#fcfbfd}
 dialog{box-shadow:0 25px 100px #2b173029,inset 0 1px 0 var(--glass-highlight)}
 .topbar .icon-button,.sheet-header .icon-button{border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-highlight);border-radius:50%}

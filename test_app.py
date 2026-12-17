@@ -121,6 +121,47 @@ class DiaryTests(unittest.TestCase):
             self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
         self.assertEqual(self.stored(), before)
 
+    def test_week_bars_open_day_in_place(self):
+        self.page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const state = model.loadStore();
+            const start = model.periodRange('week', model.dateKey()).start;
+            state.activities = [250, null, 0].map((calories, index) => ({
+                ...state.activities[0], id:`day-test-${index}`, type:'gym', minutes:30,
+                date:model.shiftDate(start,index), calories
+            }));
+            model.saveStore(state);
+        }''')
+        self.page.reload()
+        self.page.locator('#launch-screen').wait_for(state='hidden')
+        before = self.stored()
+        self.page.set_viewport_size({'width':440,'height':740})
+        bars = self.page.locator('button.bar-column')
+        self.assertEqual(bars.count(), 7)
+        dates = self.page.locator('.calendar-day').evaluate_all('buttons => buttons.slice(-7).map(button => button.dataset.date)')
+        summary = self.page.locator('.week-summary').element_handle()
+        self.page.locator('[data-action="calendar-prev"]').click()
+        self.assertEqual(self.page.locator('.bar-column:disabled').count(), 4)
+        for index in [0, 1, 2, 2]:
+            self.page.evaluate("scrollTo({top:document.body.scrollHeight,behavior:'instant'})")
+            bars.nth(index).click()
+            self.assertEqual(self.page.locator('.calendar-day.selected').get_attribute('data-date'), dates[index])
+            self.assertEqual(bars.nth(index).get_attribute('aria-pressed'), 'true')
+            self.assertEqual(self.page.locator('.bar-column[aria-pressed=true]').count(), 1)
+            self.assertTrue(self.page.locator('.day-title').evaluate('element => element.getBoundingClientRect().top >= 0'))
+            self.assertTrue(summary.evaluate('element => element.isConnected'))
+        bars.last.evaluate("element => element.scrollIntoView({block:'center', behavior:'instant'})")
+        position = self.page.evaluate('scrollY')
+        bounds = bars.last.bounding_box()
+        self.assertLess(bounds['y'] + bounds['height'], self.page.locator('.sidebar').bounding_box()['y'])
+        self.page.mouse.click(bounds['x'] + bounds['width']/2, bounds['y'] + bounds['height']/2)
+        self.assertEqual(self.page.evaluate('scrollY'), position)
+        self.assertEqual(self.page.locator('.calendar-day.selected').get_attribute('data-date'), dates[2])
+        self.page.locator('.calendar-day').last.click()
+        self.assertEqual(self.page.locator('.calendar-day.selected').get_attribute('data-date'), dates[6])
+        self.assertTrue(bars.last.is_disabled())
+        self.assertEqual(self.stored(), before)
+
     def test_six_activity_shortcuts_and_flex_persistence(self):
         expected = ['barre','swim','gym','heat','flex','cardio']
         before_rewards = self.stored()['rewards']
