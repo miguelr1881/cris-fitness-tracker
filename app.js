@@ -1,9 +1,10 @@
 import { t, getLanguage, setLanguage, locale, weekdays, languageControl } from './i18n.js';
-import { VERSION, STORAGE_KEY, TYPES, dateKey, parseDate, shiftDate, periodRange, summarize, loadStore, saveStore, upsertActivity, emptyStore, validateStore, safeUrl, startWorkout } from './store.js';
+import { VERSION, STORAGE_KEY, TYPES, SPORT_ICONS, saveSport, sportKey, dateKey, parseDate, shiftDate, periodRange, summarize, loadStore, saveStore, upsertActivity, emptyStore, validateStore, safeUrl, startWorkout } from './store.js';
 import { unlockRewards } from './rewards.js';
 import { createTraining } from './training.js';
 import { createRewards } from './reward-ui.js';
 import { createCloud } from './cloud.js';
+import { CHALLENGE_GOALS, challengeDay, updateChallenge } from './store.js';
 
 const main = document.querySelector('#main');
 const sheet = document.querySelector('#sheet');
@@ -14,7 +15,9 @@ let data;
 let cloud = null;
 let blocked = false;
 try { data = loadStore(); } catch { blocked = true; data = emptyStore(); }
-let view = ['diary', 'routines', 'progress'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'diary';
+const views = ['diary', 'routines', 'progress', 'challenge'];
+let view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'diary';
+let challengeWeek = null;
 let selectedDate = today;
 let calendarAnchor = today;
 let expandedCalendar = false;
@@ -45,7 +48,22 @@ function escape(value = '') {
   return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
+const sportPaths = {
+  zumba: 'M14 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM3 6l4 4 5-1 5 2 4-5M12 9l-2 6-6 6m6-6 6 1 2 5M18 2v2m3-1-1 1',
+  spinning: 'M3 21h6m6 0h6M6 21l3-14m-3 0h6m-3 3 8 5 1 6M11 15l5-9h5m-5 0-1-3m5 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM9 14l-2 3H5',
+  padel: 'M5 21l5-5-2-2-5 5zM8 14C2 5 15-2 20 5s-3 15-10 11M12 7h.1M15 6h.1M18 8h.1M14 10h.1M11 11h.1M16 13h.1',
+  tennis: 'M3 21l6-6M7 17l1-6m-1 6 6-1M10 14C4 8 15-2 20 4S16 20 10 14ZM10 8l6 6m-4-9 7 7m-9 0 8-8m-5 11 7-7',
+  football: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7l5 4-2 5H9l-2-5zM12 7V2m5 9 5-1M7 11l-5-1m7 6-3 4m9-4 3 4',
+  pilates: 'M2 20h20M7 14a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm1 1 5 2 6-12m-7 12 9-7M8 13h6',
+  skating: 'M5 3h7l1 7 6 2q3 1 2 5H4zM5 7h7m-1 3h3m-1 3h3M9 20a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  badminton: 'M5 13 9 2l5 1 1 5 5 1 2 5-11 5zM5 13a4.3 4.3 0 0 0 6 6M7 15l8-7m-6 9 11-8',
+  running: 'M18 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM5 10l4-4 5 2 3 4h4m-7-4-4 6 5 2 2 6M9 16l-3 4H2',
+  boxing: 'M7 17h11v5H7zM7 17l-4-6q-1-4 3-4l2 3V5q0-3 4-3h4q5 0 5 5v4l-3 6M8 10l3 2',
+  basketball: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM5 5l14 14M5 19 19 5M2 10q10 1 12 12M10 2q1 10 12 12',
+};
+
 function icon(name, className = '') {
+  if (Object.hasOwn(sportPaths, name)) return `<svg aria-hidden="true" class="lucide" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${sportPaths[name]}"/></svg>`;
   return t`<i data-lucide="${name}"${className ? t` class="${className}"` : ''} aria-hidden="true"></i>`;
 }
 
@@ -85,6 +103,7 @@ function heading(title, eyebrow, subtitle, button = 'activity') {
     activity: t`<button class="primary-button" data-action="new-activity" aria-label="Registrar actividad" title="Registrar actividad">${icon('plus')}<span>Registrar actividad</span></button>`,
     routine: t`<button class="primary-button" data-action="new-routine" aria-label="Nueva rutina" title="Nueva rutina">${icon('plus')}<span>Nueva rutina</span></button>`,
     share: t`<button class="secondary-button" data-action="share" aria-label="Compartir resumen" title="Compartir resumen">${icon('share-2')}<span>Compartir</span></button>`,
+    challenge: t`<button class="secondary-button" data-action="challenge-edit" aria-label="Editar metas" title="Editar metas">${icon('pencil')}<span>Editar</span></button>`,
   };
   return t`<div class="page-heading"><div><p class="eyebrow">${escape(eyebrow)}</p><h1>${title}</h1><p class="subtitle">${escape(subtitle)}</p></div>${buttons[button]}</div>`;
 }
@@ -95,6 +114,14 @@ function render() {
     icons();
     return;
   }
+  const hideChallenge = data.settings.hideChallenge === true;
+  document.querySelector('[data-nav="challenge"]').hidden = hideChallenge;
+  if (hideChallenge && view === 'challenge') {
+    view = 'diary';
+    challengeWeek = null;
+    history.replaceState(null, '', '#diary');
+    scrollTo({ top:0, behavior:'instant' });
+  }
   document.querySelectorAll('[data-nav]').forEach(button => {
     const active = button.dataset.nav === view;
     button.classList.toggle('active', active);
@@ -102,21 +129,22 @@ function render() {
   });
   document.querySelector('#data-label').textContent = data.demo ? t('Vista previa · datos de ejemplo') : t('Guardado local · sin conexión a la nube');
   document.querySelector('#app-version').textContent = t`v${VERSION}`;
-  main.innerHTML = t`<div>${showingWorkout && data.activeWorkout ? training.view() : view === 'diary' ? diaryView() : view === 'routines' ? routinesView() : progressView()}</div>`;
+  const content = { diary:diaryView, routines:routinesView, progress:progressView, challenge:challengeView };
+  main.innerHTML = t`<div>${showingWorkout && data.activeWorkout ? training.view() : content[view]()}</div>`;
   const resume = data.activeWorkout && !showingWorkout ? t`<button class="resume-session" data-action="resume-workout">${icon('play')}<span>${escape(data.activeWorkout.title)}<small>Sesión en curso</small></span>${icon('arrow-right')}</button>` : '';
   if (resume) main.insertAdjacentHTML('afterbegin', resume);
-  document.title = t`cristina\x27s fitness · ${view === 'diary' ? t('Mi diario') : view === 'routines' ? t('Mis rutinas') : t('Mi progreso')}`;
+  document.title = t`cristina\x27s fitness · ${{ diary:t('Mi diario'), routines:t('Mis rutinas'), progress:t('Mi progreso'), challenge:t('Reto diario') }[view]}`;
   icons();
   updateTimer();
   cloud?.renderStatus();
 }
 
 function activityRow(activity, showDate = false) {
-  const type = TYPES[activity.type];
+  const type = TYPES[activity.type] || data.sports.find(sport => sport.id === activity.type);
   const details = [showDate ? formatDate(activity.date, { day: 'numeric', month: 'short' }) : null, minutesLabel(activity.minutes), activity.meters !== null ? t`${number.format(activity.meters)} m` : null].filter(Boolean).join(' · ');
   return t`<button class="activity-row" data-action="${activity.workout ? 'view-session' : 'edit-activity'}" data-id="${escape(activity.id)}" aria-label="Editar ${escape(activity.title || t(type.label))} del ${escape(activity.date)}">
-    <span class="activity-symbol ${type.color}">${icon(type.icon)}</span>
-    <span class="activity-description"><strong>${escape(activity.title || t(type.label))}</strong><small>${escape(details || t(type.label))}</small>${activity.notes && !showDate ? t`<p>${escape(activity.notes.slice(0, 90))}</p>` : ''}</span>
+    <span class="activity-symbol ${type.color || 'other'}">${icon(type.icon)}</span>
+    <span class="activity-description"><strong>${escape(activity.title || t(type.label))}</strong>${details || !type.id ? `<small>${escape(details || t(type.label))}</small>` : ''}${activity.notes && !showDate ? t`<p>${escape(activity.notes.slice(0, 90))}</p>` : ''}</span>
     <span class="activity-value">${activity.calories === null ? '—' : number.format(activity.calories)}<small>${activity.calories === null ? t('sin kcal') : t('kcal totales')}</small></span>${icon('chevron-right', 'activity-chevron')}
   </button>`;
 }
@@ -155,7 +183,7 @@ function diaryView() {
   const days = Array.from({ length: 7 }, (_, index) => {
     const key = shiftDate(weekStart, index);
     const daily = data.activities.filter(activity => activity.date === key);
-    const segments = Object.keys(TYPES).map(type => ({ type,
+    const segments = [...Object.keys(TYPES), ...new Set(daily.filter(entry => !TYPES[entry.type]).map(entry => entry.type))].map(type => ({ type,
       calories: daily.filter(activity => activity.type === type).reduce((sum, activity) => sum + (activity.calories ?? 0), 0),
     })).filter(segment => segment.calories > 0);
     const calories = segments.reduce((sum, segment) => sum + segment.calories, 0);
@@ -163,10 +191,11 @@ function diaryView() {
   });
   const maximum = Math.max(1, ...days.map(day => day.calories));
   return t`${heading(t('Mi diario'), formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' }), '')}
-    <div class="dashboard-grid"><div>${calendarView()}${dayView()}<p class="quick-title">REGISTRAR</p><div class="quick-actions">${Object.entries(TYPES).map(([key, type]) => t`<button class="quick-action" data-action="new-activity" data-type="${key}">${icon(type.icon)}<span>${escape(t(type.label))}</span></button>`).join('')}</div><p class="daily-note">Cristina · Diario de actividad</p></div>
+    <div class="dashboard-grid"><div>${calendarView()}${dayView()}<p class="quick-title">REGISTRAR</p><div class="quick-actions">${Object.entries(TYPES).map(([key, type]) => t`<button class="quick-action" data-action="new-activity" data-type="${key}">${icon(type.icon)}<span>${escape(t(type.label))}</span></button>`).join('')}</div>
+    ${data.settings.hideSports ? '' : t`<button class="other-access" data-action="sports">${icon('circle-plus')}Otras actividades</button>`}<p class="daily-note">Cristina · Diario de actividad</p></div>
     <aside class="diary-aside"><section class="week-summary"><h3 class="aside-heading">${selectedDate >= periodRange('week', today).start && selectedDate <= periodRange('week', today).end ? t('Tu semana') : t('Esa semana')}${icon('sprout')}</h3><div class="week-layout"><div><p class="weekly-number">${weekly.sessions}<span>${weekly.sessions === 1 ? t('actividad') : t('actividades')}</span></p><div class="summary-mini"><div><strong>${number.format(weekly.calories)}</strong><small>kcal${weekly.missingCalories ? t(' registradas*') : t(' totales')}</small></div><div><strong>${weekly.days}</strong><small>días activos</small></div></div></div><div class="bars" role="group" aria-label="Calorías registradas por día">${days.map((day, index) => t`
       <button type="button" class="bar-column" data-action="open-bar-day" data-bar-date="${day.key}" ${day.hasActivity ? '' : 'disabled'} aria-pressed="${day.key === selectedDate}" aria-label="${escape(formatDate(day.key, {weekday:'long', day:'numeric', month:'long'}))}: ${day.hasActivity ? t`${day.calories} kcal` : t('Sin actividades')}" title="${escape(day.key)}: ${day.calories} kcal">
-        <span class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.calories / maximum * 100}%" title="${escape(t(TYPES[segment.type].label))}: ${segment.calories} kcal"></span>`).join('')}</span>
+        <span class="bar-track">${day.segments.map(segment => t`<span class="bar-fill ${segment.type}" style="height:${segment.calories / maximum * 100}%" title="${escape(TYPES[segment.type] ? t(TYPES[segment.type].label) : data.sports.find(sport => sport.id === segment.type).label)}: ${segment.calories} kcal"></span>`).join('')}</span>
         <span>${weekdays()[index]}</span>
       </button>`).join('')}</div></div>${weekly.missingCalories ? t('<p class="muted-copy">* Hay actividades sin calorías registradas.</p>') : ''}</section></aside></div>`;
 }
@@ -182,10 +211,81 @@ function progressTitle() {
   return t`${formatDate(range.start, { day: 'numeric', month: 'short' })} – ${formatDate(range.end, { day: 'numeric', month: 'short' })}`;
 }
 
+function challengeAnalysis(date) {
+  const first = data.challenge?.plans[0].from || date;
+  const current = periodRange('week', date).start;
+  const start = challengeWeek && challengeWeek < current && shiftDate(challengeWeek, 6) >= first ? challengeWeek : current;
+  const days = Array.from({ length:7 }, (_, index) => {
+    const key = shiftDate(start, index);
+    return { key, done:key >= first && key <= date ? challengeDay(data, key).done : null };
+  });
+  const tracked = days.filter(day => day.done);
+  const total = tracked.length * Object.keys(CHALLENGE_GOALS).length;
+  const completed = tracked.reduce((sum, day) => sum + day.done.length, 0);
+  const shortDate = key => formatDate(key, { day:'numeric', month:'short' });
+  return t`<section class="challenge-analysis" data-week="${start}">
+    <div class="section-top"><h2>Mi constancia</h2><strong>${total ? Math.round(100 * completed / total) : 0}%</strong></div>
+    <div class="challenge-period"><button class="icon-button" data-action="challenge-week" data-shift="-7" aria-label="Semana anterior" ${start <= first ? 'disabled' : ''}>${icon('chevron-left')}</button>
+      <span>${shortDate(start)} – ${shortDate(days[6].key)}</span>
+      <button class="icon-button" data-action="challenge-week" data-shift="7" aria-label="Semana siguiente" ${start === current ? 'disabled' : ''}>${icon('chevron-right')}</button></div>
+    <table><thead><tr><th scope="col">${completed}/${total}</th>${days.map((day, index) => `<th scope="col" ${day.key === date ? 'aria-current="date"' : ''}>${weekdays()[index]}<small>${parseDate(day.key).getDate()}</small></th>`).join('')}</tr></thead>
+    <tbody>${Object.entries(CHALLENGE_GOALS).map(([key, goal]) => `<tr class="goal-${key}"><th scope="row">${t(goal.label)}</th>${days.map(day => {
+      const checked = day.done?.includes(key);
+      return `<td><span class="${checked ? 'met' : day.done ? 'miss' : 'outside'}" aria-label="${checked ? t('Cumplida') : day.done ? t('Sin marcar') : t('Sin seguimiento')}">${checked ? icon('check') : day.done ? '' : '–'}</span></td>`;
+    }).join('')}</tr>`).join('')}</tbody></table></section>`;
+}
+
+function challengeCount(done) {
+  const total = Object.keys(CHALLENGE_GOALS).length;
+  return t`${icon(done.length === total ? 'sparkles' : 'heart')}<strong>${done.length}/${total}</strong> ${t('metas de hoy')}`;
+}
+
+function challengeView() {
+  const date = dateKey();
+  const { targets, done } = challengeDay(data, date);
+  const goals = Object.entries(CHALLENGE_GOALS);
+  return t`<div class="challenge" data-day="${date}">
+    ${heading(t('Reto diario'), formatDate(date, {weekday:'long', day:'numeric', month:'long'}), '', 'challenge')}
+    <div class="challenge-today"><div role="status">${challengeCount(done)}</div>
+      <div class="challenge-meter" aria-hidden="true">${goals.map(([key]) => `<span class="goal-${key} ${done.includes(key) ? 'filled' : ''}"></span>`).join('')}</div>
+    </div>
+    <div class="challenge-list">${goals.map(([key, goal]) => `<button class="challenge-task goal-${key}" data-action="challenge-toggle" data-goal="${key}" aria-pressed="${done.includes(key)}">
+      <span class="challenge-symbol">${icon(goal.icon)}</span><span>${t(goal.label)}</span>
+      <small>${number.format(targets[key])} ${t(goal.unit)}</small><span class="challenge-check">${icon('check')}</span></button>`).join('')}</div>
+    ${challengeAnalysis(date)}</div>`;
+}
+
+function editChallenge() {
+  const { targets } = challengeDay(data, dateKey());
+  openSheet(t('Editar metas'), t`<form id="challenge-form"><div class="sheet-content">
+    ${Object.entries(CHALLENGE_GOALS).map(([key, goal]) => `<label class="goal-${key}"><span class="challenge-symbol">${icon(goal.icon)}</span>${t(goal.label)}
+      <input required name="${key}" type="number" inputmode="${goal.step === 1 ? 'numeric' : 'decimal'}" min="${goal.step}" max="${goal.max}" step="${goal.step}" value="${targets[key]}"><small>${t(goal.unit)}</small></label>`).join('')}
+    </div><footer class="sheet-footer"><button type="submit" class="primary-button">${icon('check')}Guardar desde hoy</button></footer></form>`, '', t('Reto diario'));
+}
+
+function refreshChallengeDay() {
+  const panel = main.querySelector('.challenge');
+  if (panel && panel.dataset.day !== dateKey()) {
+    challengeWeek = null;
+    render();
+  }
+}
+
 function progressView() {
   const summary = summarize(data, period, progressAnchor);
+  const types = [...Object.entries(TYPES), ...(data.sports || []).map(sport => [sport.id, sport])];
+  const labelFor = type => type.id ? escape(type.label) : t(type.label);
+  if (!types.some(([key]) => key === filter)) filter = 'all';
   const visible = summary.entries.filter(activity => filter === 'all' || activity.type === filter).sort((left, right) => right.date.localeCompare(left.date));
-  return t`${heading(t('Mi progreso'), t('RESUMEN'), '', 'share')}<div class="period-toolbar"><div class="segmented" role="group" aria-label="Periodo del resumen">${[['week', t('Semana')], ['month', t('Mes')], ['year', t('Año')]].map(([key, label]) => t`<button data-action="set-period" data-period="${key}" class="${period === key ? 'active' : ''}" aria-pressed="${period === key}">${label}</button>`).join('')}</div><div class="period-navigation"><button class="icon-button" data-action="progress-prev" aria-label="Resumen anterior" title="Resumen anterior">${icon('chevron-left')}</button><span class="period-label">${escape(progressTitle())}</span><button class="icon-button" data-action="progress-next" aria-label="Resumen siguiente" title="Resumen siguiente">${icon('chevron-right')}</button></div></div><div class="stat-grid"><div class="stat-block">${icon('calendar-check-2')}<strong>${summary.sessions}</strong><span>actividades</span></div><div class="stat-block">${icon('sun')}<strong>${summary.days}</strong><span>días activos</span></div><div class="stat-block">${icon('flame')}<strong>${number.format(summary.calories)}</strong><span>kcal ${summary.missingCalories ? t('registradas*') : t('totales')}</span></div><div class="stat-block">${icon('waves')}<strong>${number.format(summary.meters)}</strong><span>metros nadados</span></div></div>${summary.missingCalories ? t`<p class="muted-copy" style="margin-top:12px">* ${summary.missingCalories} actividades sin calorías. El total incluye solo las registradas.</p>` : ''}<div class="section-heading"><h2>Por actividad</h2><span class="count-label">${number.format(summary.minutes)} min registrados</span></div><div class="breakdown">${Object.entries(TYPES).map(([key, type]) => { const count = summary.entries.filter(activity => activity.type === key).length; return t`<div class="breakdown-row"><span class="activity-symbol ${type.color}">${icon(type.icon)}</span><span>${t(type.label)}</span><div class="breakdown-bar"><span style="width:${summary.sessions ? count / summary.sessions * 100 : 0}%"></span></div><span>${count} ${['barre', 'heat'].includes(key) ? 'clases' : 'sesiones'}</span></div>`; }).join('')}</div><div class="section-heading"><h2>Historial</h2><label class="field" style="margin:0;max-width:145px"><span class="sr-only" hidden>Filtrar actividad</span><select id="history-filter" aria-label="Filtrar actividad" style="font-size:11px;padding:10px"><option value="all">Todas</option>${Object.entries(TYPES).map(([key, type]) => t`<option value="${key}" ${filter === key ? 'selected' : ''}>${t(type.label)}</option>`).join('')}</select></label></div><div class="history">${visible.length ? visible.map(activity => activityRow(activity, true)).join('') : t('<div class="empty-state"><h3>Sin actividades</h3><p>No hay actividades en este periodo.</p></div>')}</div>`;
+  const breakdown = types.map(([key, type]) => {
+    const count = summary.entries.filter(activity => activity.type === key).length;
+    if (type.id && !count) return '';
+    const unit = ['barre', 'heat'].includes(key) ? (count === 1 ? t('clase') : t('clases')) : (count === 1 ? t('sesión') : t('sesiones'));
+    return t`<div class="breakdown-row"><span class="activity-symbol ${type.color || 'other'}">${icon(type.icon)}</span><span>${labelFor(type)}</span><div class="breakdown-bar"><span style="width:${summary.sessions ? count / summary.sessions * 100 : 0}%"></span></div><span>${count} ${unit}</span></div>`;
+  }).join('');
+  return t`${heading(t('Mi progreso'), t('RESUMEN'), '', 'share')}<div class="period-toolbar"><div class="segmented" role="group" aria-label="Periodo del resumen">${[['week', t('Semana')], ['month', t('Mes')], ['year', t('Año')]].map(([key, label]) => t`<button data-action="set-period" data-period="${key}" class="${period === key ? 'active' : ''}" aria-pressed="${period === key}">${label}</button>`).join('')}</div><div class="period-navigation"><button class="icon-button" data-action="progress-prev" aria-label="Resumen anterior" title="Resumen anterior">${icon('chevron-left')}</button><span class="period-label">${escape(progressTitle())}</span><button class="icon-button" data-action="progress-next" aria-label="Resumen siguiente" title="Resumen siguiente">${icon('chevron-right')}</button></div></div><div class="stat-grid"><div class="stat-block">${icon('calendar-check-2')}<strong>${summary.sessions}</strong><span>actividades</span></div><div class="stat-block">${icon('sun')}<strong>${summary.days}</strong><span>días activos</span></div><div class="stat-block">${icon('flame')}<strong>${number.format(summary.calories)}</strong><span>kcal ${summary.missingCalories ? t('registradas*') : t('totales')}</span></div><div class="stat-block">${icon('waves')}<strong>${number.format(summary.meters)}</strong><span>metros nadados</span></div></div>${summary.missingCalories ? t`<p class="muted-copy" style="margin-top:12px">* ${summary.missingCalories} actividades sin calorías. El total incluye solo las registradas.</p>` : ''}<div class="section-heading"><h2>Por actividad</h2><span class="count-label">${number.format(summary.minutes)} min registrados</span></div>
+    <div class="breakdown">${breakdown}</div>
+    <div class="section-heading"><h2>Historial</h2><label class="field" style="margin:0;max-width:145px"><span class="sr-only" hidden>Filtrar actividad</span><select id="history-filter" aria-label="Filtrar actividad" style="font-size:11px;padding:10px"><option value="all">Todas</option>${types.map(([key, type]) => t`<option value="${key}" ${filter === key ? 'selected' : ''}>${labelFor(type)}</option>`).join('')}</select></label></div><div class="history">${visible.length ? visible.map(activity => activityRow(activity, true)).join('') : t('<div class="empty-state"><h3>Sin actividades</h3><p>No hay actividades en este periodo.</p></div>')}</div>`;
 }
 
 function openSheet(title, content, footer = '', eyebrow = '') {
@@ -242,7 +342,49 @@ function validateDuration() {
   control.setCustomValidity(minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) ? t('Elige una duración entre 1 minuto y 24 horas.') : '');
 }
 
+function rankedSports() {
+  const stats = new Map((data.sports || []).map(sport => [sport.id, { ...sport, count:0, latest:'' }]));
+  for (const entry of data.activities) {
+    const sport = stats.get(entry.type);
+    if (!sport) continue;
+    sport.count++;
+    if (entry.date > sport.latest) sport.latest = entry.date;
+  }
+  return [...stats.values()].sort((first, second) => second.count - first.count || second.latest.localeCompare(first.latest));
+}
+
+function sportPicker() {
+  const sports = rankedSports().filter(sport => sport.count);
+  if (!sports.length) return openActivity('other');
+  openSheet(t('Otras actividades'), t`<div class="sheet-content sport-list">${sports.map(sport => t`<div><button data-action="use-sport" data-id="${sport.id}">${icon(sport.icon)}<span>${escape(sport.label)}</span></button><button class="icon-button" data-action="rename-sport" data-id="${sport.id}" aria-label="Editar deporte" title="Editar deporte">${icon('pencil')}</button></div>`).join('')}<button class="secondary-button" data-action="new-sport">${icon('plus')}Nueva actividad</button></div>`);
+}
+
+function sportFields() {
+  const last = ['volleyball', 'basketball', 'mountain', 'activity'];
+  const used = rankedSports().filter(sport => sport.count && Object.hasOwn(SPORT_ICONS, sport.icon)).map(sport => sport.icon);
+  const choices = [...new Set([...used, ...Object.keys(SPORT_ICONS)])].filter(key => !last.includes(key)).concat(last);
+  return t`<fieldset class="sport-icons"><legend>Actividad</legend>${choices.map(key => t`<label><input type="radio" name="sportIcon" value="${key}" aria-label="${t(SPORT_ICONS[key])}" required><span>${icon(key)}${t(SPORT_ICONS[key])}</span></label>`).join('')}</fieldset>
+    <div class="custom-sport-name" hidden>${field(t('Nombre de la actividad'), 'sportName', '', 'text', 'disabled required maxlength="48" autocomplete="off"')}</div>`;
+}
+
+function editSport(id) {
+  const sport = data.sports.find(item => item.id === id);
+  openSheet(t('Editar deporte'), t`<form id="sport-form" data-id="${id}"><div class="sheet-content">${field(t('Nombre de la actividad'), 'sportName', sport.label, 'text', 'required maxlength="48" autocomplete="off"')}<p class="form-error" role="alert"></p></div><footer class="sheet-footer"><button class="primary-button" type="submit">${icon('check')}Guardar cambios</button></footer></form>`);
+}
+
 function openActivity(type = 'barre', existing = null, routine = null) {
+  if (!TYPES[existing?.type || type]) {
+    const sport = data.sports?.find(item => item.id === (existing?.type || type));
+    activityDraft = existing ? { ...existing, editing:true } : { id:crypto.randomUUID(), type, exercises:[], editing:false };
+    const draft = activityDraft;
+    openSheet(sport?.label || t('Nueva actividad'), t`<form id="activity-form"><div class="sheet-content">
+      ${sport ? '' : sportFields()}
+      ${field(t('Fecha'), 'date', draft.date || selectedDate, 'date', `required max="${today}"`)}
+      <div class="field-row">${field(t('Calorías totales <small>opcional</small>'), 'calories', draft.calories, 'number', 'min="0" max="10000" step="1" inputmode="numeric"')}${field('', 'minutes', draft.minutes)}</div>
+      <label class="field"><span>Notas <small>opcional</small></span><textarea name="notes" maxlength="4000">${escape(draft.notes)}</textarea></label><p id="form-error" class="form-error" role="alert"></p></div>
+      <footer class="sheet-footer">${existing ? t`<button type="button" class="danger-button" data-action="delete-activity" aria-label="Eliminar actividad">${icon('trash-2')}</button>` : ''}<button type="submit" class="primary-button">${icon('check')}${existing ? t('Guardar cambios') : t('Guardar actividad')}</button></footer></form>`);
+    return;
+  }
   activityDraft = existing ? structuredClone(existing) : {
     id: crypto.randomUUID(), date: selectedDate, type, calories: null,
     minutes: ['barre', 'heat'].includes(type) ? 60 : null, meters: null, notes: '',
@@ -268,7 +410,7 @@ function readActivityForm() {
   const form = document.querySelector('#activity-form');
   if (!form) return;
   const fields = new FormData(form);
-  const type = activityDraft.workout ? 'gym' : fields.get('type');
+  const type = activityDraft.workout ? 'gym' : fields.get('type') || activityDraft.type;
   Object.assign(activityDraft, {
     date: fields.get('date'), type, calories: nullable(fields.get('calories')),
     minutes: ['barre', 'heat'].includes(type) ? 60 : durationMinutes(fields),
@@ -286,7 +428,20 @@ function saveActivity(event) {
     activity.updatedAt = new Date().toISOString();
     if (activity.workout) { activity.workout.date = activity.date; activity.workout.title = activity.title; }
     if (activity.type !== 'gym') activity.exercises = [];
-    if (!commit(unlockRewards(upsertActivity(data, activity), today))) return;
+    let next = data;
+    if (!TYPES[activity.type]) {
+      if (activity.type === 'other') {
+        const fields = new FormData(event.target);
+        const choice = fields.get('sportIcon');
+        const name = choice === 'activity' ? fields.get('sportName') : t(SPORT_ICONS[choice]);
+        const preset = Object.keys(SPORT_ICONS).find(key => key !== 'activity' && [SPORT_ICONS[key], t(SPORT_ICONS[key])].some(label => sportKey(label) === sportKey(name)));
+        const saved = saveSport(data, name, preset || choice);
+        next = saved.next;
+        activity.type = saved.sport.id;
+      }
+      activity.title = next.sports.find(sport => sport.id === activity.type).label;
+    }
+    if (!commit(unlockRewards(upsertActivity(next, activity), today))) return;
     selectedDate = activity.date;
     calendarAnchor = selectedDate;
     closeSheet(true);
@@ -354,6 +509,9 @@ function saveRoutine(event) {
 function settingsSheet() {
   openSheet(t('Ajustes'), t`<div class="sheet-content"><section class="settings-group"><div class="settings-row"><span>Cristina</span><span class="preview-tag">${data.demo ? t('Vista previa') : cloud?.account ? t('Cuenta') : 'Local'}</span></div><p class="muted-copy">${escape(cloud?.label || t('Solo en este dispositivo'))}</p><button class="text-button" data-action="cloud-account">${icon('cloud')}Mi cuenta</button></section><section class="settings-group"><h3>Mis preferencias</h3><div class="settings-row"><span>Unidad de peso</span><div class="segmented" role="group" aria-label="Unidad de peso">${['kg', 'lb'].map(unit => t`<button data-action="unit" data-unit="${unit}" class="${data.settings.unit === unit ? 'active' : ''}" aria-pressed="${data.settings.unit === unit}">${unit}</button>`).join('')}</div></div><div class="language-slot"></div></section><section class="settings-group"><h3>Mi respaldo</h3><p class="muted-copy">Guarda una copia en Archivos o iCloud antes de borrar los datos del navegador o cambiar de teléfono.</p><div class="settings-buttons"><button class="secondary-button" data-action="export-backup">${icon('download')}Exportar</button><button class="secondary-button" data-action="import-backup">${icon('upload')}Importar</button></div><input type="file" id="backup-file" accept="application/json,.json" hidden></section><section class="settings-group"><h3>Recompensas</h3><button class="text-button" data-action="manage-rewards">Editar recompensas</button></section><section class="settings-group"><h3>Sonido del temporizador</h3><p class="muted-copy">Audio multimedia, como en REAWAKEN.</p><button class="text-button" data-action="test-sound">${icon('volume-2')}Probar sonido</button></section>${data.demo ? t('<section class="settings-group"><h3>Datos de ejemplo</h3><button class="text-button" data-action="start-empty">Empezar mi diario vacío</button></section>') : ''}<p class="muted-copy" style="margin-top:20px">Cristina · versión ${VERSION}</p></div>`);
   sheetBody.querySelector('.language-slot').outerHTML = languageControl();
+  sheetBody.querySelector('.settings-group').insertAdjacentHTML('afterend', t`
+    <label class="settings-row sport-toggle"><span>Otras actividades</span><input type="checkbox" role="switch" id="show-sports" ${data.settings.hideSports ? '' : 'checked'}></label>
+    <label class="settings-row sport-toggle"><span>Reto diario</span><input type="checkbox" role="switch" id="show-challenge" ${data.settings.hideChallenge === true ? '' : 'checked'}></label>`);
   if (cloud?.account) {
     const status = sheetBody.querySelector('.settings-group .muted-copy');
     status.insertAdjacentHTML('beforebegin', t`<p class="settings-email">${escape(cloud.account.email)}</p>`);
@@ -539,7 +697,19 @@ function selectDay(button) {
   icons();
 }
 
+let barScroll = null;
+
+function finishBarScroll() {
+  if (!barScroll) return;
+  clearTimeout(barScroll.timeout);
+  barScroll.spacer.remove();
+  barScroll = null;
+}
+
 function openBarDay(date) {
+  finishBarScroll();
+  const start = scrollY;
+  const previousHeight = main.querySelector('.day-section').offsetHeight;
   const selector = `.calendar-day[data-date="${date}"]`;
   if (!main.querySelector(selector)) {
     calendarAnchor = date;
@@ -547,9 +717,26 @@ function openBarDay(date) {
   }
   const day = main.querySelector(selector);
   selectDay(day);
+  const section = main.querySelector('.day-section');
+  const spacer = document.createElement('div');
+  spacer.style.height = `${previousHeight}px`;
+  section.append(spacer);
+  const naturalHeight = section.offsetHeight - previousHeight;
+  const extra = Math.max(0, previousHeight - naturalHeight);
+  spacer.style.height = `${extra}px`;
   const title = main.querySelector('.day-title');
-  const target = day.getBoundingClientRect().top < 0 ? day : title;
-  target.scrollIntoView({block:'nearest', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  const top = title.getBoundingClientRect().top;
+  const inset = parseFloat(getComputedStyle(title).scrollMarginTop) || 16;
+  const bottom = matchMedia('(max-width:700px)').matches ? document.querySelector('.sidebar').getBoundingClientRect().top : innerHeight;
+  const visible = top >= inset && top + 100 <= bottom;
+  const target = Math.max(0, Math.min(visible ? start : start + top - inset, document.documentElement.scrollHeight - innerHeight - extra));
+  if (Math.abs(target - start) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    spacer.remove();
+    scrollTo({top:target, behavior:'instant'});
+    return;
+  }
+  barScroll = { start, target, spacer, extra, timeout:setTimeout(finishBarScroll, 1200) };
+  scrollTo({top:target, behavior:'smooth'});
 }
 
 function moveCalendar(direction) {
@@ -591,6 +778,14 @@ function bindAdaptiveNavigation() {
   const update = () => {
     frame = 0;
     const current = position();
+    if (barScroll) {
+      const { start, target, spacer, extra } = barScroll;
+      previous = current;
+      travel = 0;
+      if (Math.abs(current - target) < 1) finishBarScroll();
+      else if (extra && mobile.matches) spacer.style.height = `${Math.ceil(extra * (current - target) / (start - target))}px`;
+      return;
+    }
     if (!mobile.matches || reduced.matches || sheet.open || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select') || bar.querySelector(':focus-visible')) { reset(); return; }
     const delta = current - previous;
     previous = current;
@@ -612,6 +807,9 @@ function bindAdaptiveNavigation() {
     }
   }, {passive:true});
   mobile.addEventListener('change', reset);
+  for (const event of ['pointerdown', 'wheel', 'keydown', 'touchmove']) {
+    addEventListener(event, finishBarScroll, {passive:true});
+  }
   reduced.addEventListener('change', reset);
   bar.addEventListener('pointerdown', () => { pressing = true; });
   addEventListener('pointerup', () => { pressing = false; });
@@ -625,6 +823,7 @@ const resetNavigation = bindAdaptiveNavigation();
 
 function navigate(next) {
   if (sheet.open && !closeSheet(false, () => navigate(next))) return;
+  challengeWeek = null;
   showingWorkout = false;
   view = next;
   history.replaceState(null, '', t`#${view}`);
@@ -642,6 +841,30 @@ document.addEventListener('click', async event => {
   }
   const action = button.dataset.action;
   if (!action) return;
+  if (action === 'challenge-edit') return editChallenge();
+  if (action === 'challenge-toggle') {
+    const date = dateKey();
+    if (button.closest('.challenge').dataset.day !== date) return refreshChallengeDay();
+    const key = button.dataset.goal;
+    if (commit(updateChallenge(data, date, key))) {
+      challengeWeek = null;
+      const checked = data.challenge.days[date].includes(key);
+      button.setAttribute('aria-pressed', String(checked));
+      main.querySelector(`.challenge-meter .goal-${key}`).classList.toggle('filled', checked);
+      main.querySelector('.challenge-today [role="status"]').innerHTML = challengeCount(data.challenge.days[date]);
+      main.querySelector('.challenge-analysis').outerHTML = challengeAnalysis(date);
+      icons();
+      cloud?.renderStatus();
+    }
+    return;
+  }
+  if (action === 'challenge-week') {
+    const section = button.closest('.challenge-analysis');
+    challengeWeek = shiftDate(section.dataset.week, Number(button.dataset.shift));
+    section.outerHTML = challengeAnalysis(dateKey());
+    icons();
+    return;
+  }
   if (await training.action(action, button)) return;
   if (await rewardsUI.action(action, button)) return;
   if (await cloud.action(action, button)) return;
@@ -668,6 +891,10 @@ document.addEventListener('click', async event => {
     case 'calendar-prev': moveCalendar(-1); break;
     case 'calendar-next': moveCalendar(1); break;
     case 'toggle-calendar': expandedCalendar = !expandedCalendar; render(); break;
+    case 'sports': sportPicker(); break;
+    case 'new-sport': openActivity('other'); break;
+    case 'use-sport': openActivity(button.dataset.id); break;
+    case 'rename-sport': editSport(button.dataset.id); break;
     case 'new-activity': openActivity(button.dataset.type || 'barre'); break;
     case 'edit-activity': openActivity(null, data.activities.find(activity => activity.id === button.dataset.id)); break;
     case 'delete-activity': deleteActivity(); break;
@@ -743,7 +970,27 @@ document.addEventListener('click', async event => {
 });
 
 document.addEventListener('submit', event => {
+  if (event.target.id === 'challenge-form') {
+    event.preventDefault();
+    const targets = Object.fromEntries(Object.keys(CHALLENGE_GOALS).map(key => [key, event.target.elements.namedItem(key).valueAsNumber]));
+    if (commit(updateChallenge(data, dateKey(), targets))) {
+      challengeWeek = null;
+      closeSheet(true);
+      render();
+      toast(t('Metas actualizadas desde hoy.'));
+    }
+    return;
+  }
   if (training.submit(event) || rewardsUI.submit(event) || cloud.submit(event)) return;
+  if (event.target.id === 'sport-form') {
+    event.preventDefault();
+    const fields = new FormData(event.target);
+    try {
+      const sport = data.sports.find(item => item.id === event.target.dataset.id);
+      const saved = saveSport(data, fields.get('sportName'), sport.icon, sport.id);
+      if (commit(saved.next)) { closeSheet(true); render(); }
+    } catch (error) { event.target.querySelector('.form-error').textContent = t(error.message); }
+  }
   if (event.target.id === 'activity-form') saveActivity(event);
   else if (event.target.id === 'routine-form') saveRoutine(event);
   else if (event.target.id === 'timer-custom-form') { event.preventDefault(); const seconds = Number(new FormData(event.target).get('seconds')); if (Number.isInteger(seconds) && seconds >= 1 && seconds <= 7200) setTimerDuration(seconds); }
@@ -751,6 +998,20 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   if (training.change(event)) return;
+  if (event.target.id === 'show-sports' || event.target.id === 'show-challenge') {
+    sheetDirty = false;
+    const preference = event.target.id === 'show-challenge' ? 'hideChallenge' : 'hideSports';
+    const next = structuredClone(data);
+    next.settings[preference] = !event.target.checked;
+    if (commit(next)) render();
+    event.target.checked = !data.settings[preference];
+  }
+  if (event.target.name === 'sportIcon') {
+    const input = event.target.form.elements.sportName;
+    input.disabled = event.target.value !== 'activity';
+    input.closest('.custom-sport-name').hidden = input.disabled;
+    if (!input.disabled) input.focus();
+  }
   if (event.target.matches('#activity-form [name="hours"], #activity-form [name="minutes"]')) validateDuration();
   if (event.target.id === 'activity-type') {
     const before = activityDraft.type;
@@ -781,7 +1042,7 @@ sheet.addEventListener('pointerdown', event => { backdropPressed = event.button 
 sheet.addEventListener('pointercancel', () => { backdropPressed = false; });
 sheet.addEventListener('close', () => { backdropPressed = false; });
 sheet.addEventListener('click', event => { const dismiss = backdropPressed && outsideSheet(event); backdropPressed = false; if (dismiss) closeSheet(); });
-addEventListener('hashchange', () => { const next = location.hash.slice(1); if (['diary', 'routines', 'progress'].includes(next)) navigate(next); });
+addEventListener('hashchange', () => { const next = location.hash.slice(1); if (views.includes(next)) navigate(next); });
 addEventListener('storage', event => {
   if (event.key !== (cloud?.key() || STORAGE_KEY) || !event.newValue) return;
   try {
@@ -799,7 +1060,14 @@ addEventListener('storage', event => {
   } catch { toast(t('No se pudo leer un cambio de otra pestaña.')); }
 });
 addEventListener('beforeunload', event => { if (sheetDirty || (sheet.open && document.querySelector('#activity-form'))) { event.preventDefault(); event.returnValue = ''; } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateTimer(); });
+function scheduleDayChange() {
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  setTimeout(() => { refreshChallengeDay(); scheduleDayChange(); }, Math.max(100, midnight.getTime() - Date.now()));
+}
+scheduleDayChange();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateTimer(); refreshChallengeDay(); } });
+addEventListener('pageshow', refreshChallengeDay);
 setInterval(updateTimer, 200);
 function stopWorkoutTimer() {
   stopSound(); timer.running = false; timer.remaining = timer.duration; timer.elapsed = 0; timer.finished = false; persistTimer();

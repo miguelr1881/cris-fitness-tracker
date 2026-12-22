@@ -162,6 +162,194 @@ class DiaryTests(unittest.TestCase):
         self.assertTrue(bars.last.is_disabled())
         self.assertEqual(self.stored(), before)
 
+    def test_daily_challenge_visibility(self):
+        page = self.page
+        tab = page.locator('[data-nav="challenge"]')
+        tab.click()
+        page.locator('[data-goal="water"]').click()
+        before = self.stored()['challenge']
+        page.locator('.mobile-settings').click()
+        toggle = page.get_by_role('switch', name='Reto diario')
+        toggle.uncheck()
+        self.assertTrue(tab.is_hidden())
+        self.assertTrue(page.url.endswith('#diary'))
+        self.assertTrue(page.locator('#show-sports').is_checked())
+        page.locator('#sheet [data-action="close-sheet"]').click()
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        page.evaluate("location.hash = 'challenge'")
+        page.wait_for_url('**/#diary')
+        self.assertEqual(page.locator('.nav-button:visible').count(), 3)
+        page.locator('[data-nav="progress"]').click()
+        self.assertTrue(page.locator('.navigation').evaluate('''nav => {
+            const lens = getComputedStyle(nav, '::before');
+            return Math.abs(parseFloat(lens.width) - nav.querySelector('.active').getBoundingClientRect().width) < 1;
+        }'''))
+        page.locator('.mobile-settings').click()
+        toggle.check()
+        page.locator('#sheet [data-action="close-sheet"]').click()
+        tab.click()
+        self.assertEqual(page.locator('[data-goal="water"]').get_attribute('aria-pressed'), 'true')
+        self.assertEqual(self.stored()['challenge'], before)
+
+    def test_daily_challenge_language(self):
+        page = self.page
+        tab = page.locator('[data-nav="challenge"]')
+        tab.click()
+        page.locator('[data-goal="reading"]').click()
+        before = self.stored()
+        for code, title, action in [('en', 'Daily Challenge', 'Save from today'), ('es', 'Reto diario', 'Guardar desde hoy')]:
+            page.locator('.mobile-settings').click()
+            page.locator(f'[data-language="{code}"]').click()
+            page.locator('#sheet [data-action="close-sheet"]').click()
+            self.assertEqual(tab.text_content().strip(), title)
+            self.assertEqual(page.locator('.challenge h1').text_content(), title)
+            self.assertTrue(page.title().endswith(title))
+            page.locator('[data-action="challenge-edit"]').click()
+            self.assertEqual(page.locator('#sheet .eyebrow').text_content(), title)
+            self.assertEqual(page.locator('#challenge-form button').text_content().strip(), action)
+            page.locator('#sheet [data-action="close-sheet"]').click()
+            self.assertEqual(self.stored(), before)
+
+    def test_daily_challenge_midnight_history_and_targets(self):
+        page = self.page
+        page.clock.install(time=page.evaluate('new Date(2026,11,21,23,59,30).toISOString()'))
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        page.locator('[data-nav="challenge"]').click()
+        self.assertEqual(page.locator('.challenge-task small').all_inner_texts(), ['45 min','2 L','8 h','10.000 pasos','20 páginas'])
+        self.assertEqual(page.locator('.challenge-task[aria-pressed=true]').count(), 0)
+        page.locator('[data-goal="water"]').click()
+        self.assertEqual(page.locator('.challenge-analysis strong').inner_text(), '20%')
+        page.clock.fast_forward(40000)
+        self.assertEqual(page.locator('.challenge').get_attribute('data-day'), '2026-12-22')
+        self.assertEqual(page.locator('.challenge-task[aria-pressed=true]').count(), 0)
+        self.assertEqual(page.locator('.challenge-analysis strong').inner_text(), '10%')
+        page.locator('[data-action="challenge-edit"]').click()
+        page.locator('#challenge-form [name="water"]').fill('2.5')
+        page.locator('#challenge-form button').click()
+        page.locator('[data-goal="sleep"]').click()
+        page.locator('[data-goal="sleep"]').click()
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        self.assertEqual(page.locator('[data-goal="water"] small').inner_text(), '2,5 L')
+        self.assertEqual(page.locator('.challenge-analysis .met').count(), 1)
+        self.assertEqual(page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const data = model.loadStore();
+            return [21,22,23].map(day => {
+                const result = model.challengeDay(data, `2026-12-${day}`);
+                return [result.targets.water, result.done];
+            });
+        }'''), [[2,['water']], [2.5,[]], [2.5,[]]])
+        page.clock.fast_forward(7 * 86400000)
+        page.locator('[data-shift="-7"]').click()
+        self.assertEqual(page.locator('.challenge-analysis .met').count(), 1)
+        self.assertTrue(page.locator('[data-shift="-7"]').is_disabled())
+        for task in page.locator('.challenge-task').all():
+            task.click()
+        self.assertEqual(page.locator('.challenge-today .lucide-sparkles').count(), 1)
+        page.locator('[data-goal="water"]').click()
+        self.assertEqual(page.locator('.challenge-today .lucide-heart').count(), 1)
+
+    def test_week_bar_shrinking_day_scroll(self):
+        page = self.page
+        page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const state = model.loadStore();
+            const start = model.periodRange('week', model.dateKey()).start;
+            state.activities = Array.from({length:5}, (_, index) => ({...state.activities[0],
+                id:String(index), date:index ? model.shiftDate(start, 1) : start, calories:110}));
+            model.saveStore(state);
+        }''')
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        page.locator('.bar-column').nth(1).click()
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+        page.locator('.bar-column').first.evaluate("node => node.scrollIntoView({block:'center',behavior:'instant'})")
+        page.wait_for_selector('.nav-compact', state='attached', timeout=3000)
+        positions = page.locator('.bar-column').first.evaluate('''node => new Promise(resolve => {
+            const positions = [scrollY];
+            node.click();
+            function sample() {
+                positions.push(scrollY);
+                if (positions.length < 100 && document.querySelector('.day-section > div[style]')) requestAnimationFrame(sample);
+                else resolve(positions);
+            }
+            requestAnimationFrame(sample);
+        })''')
+        self.assertGreater(len(set(positions)), 2)
+        self.assertEqual(positions, sorted(positions, reverse=True))
+        self.assertGreaterEqual(page.locator('.day-title').bounding_box()['y'], 0)
+        self.assertEqual(page.locator('.nav-compact').count(), 1)
+
+    def test_other_sports_reuse_history_and_visibility(self):
+        page = self.page
+        page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const state = model.loadStore();
+            state.activities = [{...state.activities[0], date:model.dateKey(), calories:320}];
+            model.saveStore(state);
+        }''')
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        self.assertEqual(page.locator('.quick-action').count(), 6)
+        page.locator('.other-access').click()
+        self.assertEqual(page.locator('.sport-icons svg').count(), 15)
+        self.assertEqual(page.locator('.sport-icons label').all_inner_texts(), [
+            'Pádel', 'Tenis', 'Fútbol', 'Caminata', 'Pilates', 'Yoga', 'Baile', 'Zumba',
+            'Spinning', 'Bádminton', 'Carrera', 'Voleibol', 'Baloncesto', 'Senderismo', 'Otra'])
+        for width, height in [(320,568), (874,402), (402,874)]:
+            page.set_viewport_size({'width':width, 'height':height})
+            self.assertTrue(page.locator('#sheet').evaluate('node => node.scrollWidth <= node.clientWidth'))
+        name = page.locator('[name="sportName"]')
+        self.assertTrue(name.is_hidden())
+        page.locator('[value="activity"]').check()
+        name.fill('Escalada')
+        page.locator('[value="padel"]').check()
+        self.assertTrue(name.is_hidden())
+        self.assertTrue(name.is_disabled())
+        page.locator('[name="calories"]').fill('425')
+        page.locator('#activity-form [type="submit"]').click()
+        self.assertIn('745 kcal', page.locator('.bar-column[aria-pressed=true]').get_attribute('aria-label'))
+        self.assertEqual(self.stored()['sports'][0]['label'], 'Pádel')
+        self.assertEqual(self.stored()['sports'][0]['icon'], 'padel')
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        page.locator('.other-access').click()
+        page.locator('[data-action="use-sport"]').click()
+        self.assertEqual(page.locator('[name="calories"]').input_value(), '')
+        page.locator('[name="calories"]').fill('100')
+        page.locator('#activity-form [type="submit"]').click()
+        page.locator('.other-access').click()
+        page.locator('[data-action="new-sport"]').click()
+        page.locator('[value="activity"]').check()
+        page.locator('[name="sportName"]').fill(' padel ')
+        page.locator('#activity-form [type="submit"]').click()
+        self.assertEqual(len(self.stored()['sports']), 1)
+        page.locator('.other-access').click()
+        page.locator('[data-action="rename-sport"]').click()
+        page.locator('[name="sportName"]').fill('Pádel <club>')
+        page.locator('#sport-form [type="submit"]').click()
+        page.locator('[data-action="settings"]:visible').click()
+        page.locator('#show-sports').uncheck()
+        page.get_by_role('button', name='Cerrar', exact=True).click()
+        self.assertEqual(page.locator('.other-access').count(), 0)
+        page.locator('[data-nav="progress"]').click()
+        self.assertEqual(page.locator('.stat-block strong').all_inner_texts()[:3], ['4','1','845'])
+        self.assertIn('Pádel <club>', page.locator('.breakdown-row').last.inner_text())
+        page.locator('#history-filter').select_option(label='Pádel <club>')
+        self.assertEqual(page.locator('.history .activity-row').count(), 3)
+        self.assertEqual(page.locator('club').count(), 0)
+        self.assertTrue(page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const state = model.loadStore();
+            const restored = model.validateStore(JSON.parse(JSON.stringify(state)));
+            return restored.activities.slice(1).every(entry => entry.type === restored.sports[0].id && entry.title === 'Pádel <club>');
+        }'''))
+
     def test_six_activity_shortcuts_and_flex_persistence(self):
         expected = ['barre','swim','gym','heat','flex','cardio']
         before_rewards = self.stored()['rewards']
@@ -746,7 +934,7 @@ class DiaryTests(unittest.TestCase):
         before = self.stored()
         for width in [320, 402, 440, 700, 768, 1440]:
             self.page.set_viewport_size({'width': width, 'height': 956})
-            for index, view in enumerate(['diary', 'routines', 'progress']):
+            for index, view in enumerate(['diary', 'routines', 'progress', 'challenge']):
                 self.page.locator(f'[data-nav="{view}"]').click()
                 self.assertFalse(self.page.evaluate('document.documentElement.scrollWidth > innerWidth'))
                 if width <= 700:
@@ -1242,6 +1430,10 @@ class DiaryTests(unittest.TestCase):
         self.page.screenshot(path=str(SCREENSHOTS / 'cloud-new-account-402.png'))
         self.assertEqual(self.stored(), original)
         self.page.get_by_role('button', name='Ir a mi diario', exact=True).click()
+        self.page.locator('[data-nav="challenge"]').click()
+        self.page.locator('[data-goal="reading"]').click()
+        self.page.wait_for_function('key => JSON.parse(localStorage.getItem(key)).dirty === false', arg=account_key)
+        self.page.locator('[data-nav="diary"]').click()
         self.page.locator('.quick-action[data-type="barre"]').click()
         self.page.locator('[name="calories"]').fill('234')
         self.page.get_by_role('button', name='Guardar actividad', exact=True).click()
@@ -1286,7 +1478,8 @@ class DiaryTests(unittest.TestCase):
             self.assertIn('Tu diario está sincronizado', other.locator('#cloud-guidance').inner_text())
             recovered = other.evaluate('key => JSON.parse(localStorage.getItem(key))', account_key)
             self.assertEqual(recovered['payload']['activities'][0]['calories'], 234)
-            self.assertEqual(recovered['revision'], 1)
+            self.assertEqual(recovered['revision'], 2)
+            self.assertEqual(list(recovered['payload']['challenge']['days'].values()), [['reading']])
             for width, height in [(320,740),(402,874),(1440,960)]:
                 other.set_viewport_size({'width':width,'height':height})
                 self.assertFalse(other.locator('#sheet').evaluate('element => element.scrollWidth > element.clientWidth'))
@@ -1307,6 +1500,10 @@ class DiaryTests(unittest.TestCase):
             self.assertEqual(other.locator('#cloud-login-form').count(), 0)
             self.assertIn('Sin conexión', other.locator('#data-label').inner_text())
             other.set_viewport_size({'width':402,'height':874})
+            other.locator('[data-nav="challenge"]').click()
+            self.assertEqual(other.locator('[data-goal="reading"]').get_attribute('aria-pressed'), 'true')
+            other.locator('[data-goal="water"]').click()
+            other.locator('[data-nav="diary"]').click()
             other.locator('.quick-action[data-type="barre"]').click()
             other.locator('[name="calories"]').fill('456')
             other.get_by_role('button', name='Guardar actividad', exact=True).click()
@@ -1320,6 +1517,7 @@ class DiaryTests(unittest.TestCase):
             fresh.set_offline(False)
             other.wait_for_function('key => JSON.parse(localStorage.getItem(key)).dirty === false', arg=account_key)
             self.assertEqual(database['row']['payload']['activities'][-1]['calories'], 456)
+            self.assertEqual(list(database['row']['payload']['challenge']['days'].values()), [['reading','water']])
             other.locator('.mobile-settings').click()
             other.get_by_role('button', name='Mi cuenta', exact=True).click()
             other.get_by_role('button', name='Cerrar sesión', exact=True).click()

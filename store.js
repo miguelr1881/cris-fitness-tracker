@@ -1,6 +1,6 @@
 import { DEFAULT_REWARDS, METRICS, migrateRewardCopy, migrateRewardGoal, migrateRewardOrder } from './rewards.js';
 
-export const VERSION = '0.11.4';
+export const VERSION = '0.13.1';
 export const STORAGE_KEY = 'cristina.diary.preview.v1';
 export const TYPES = {
   barre: { label: 'Barré', icon: 'sparkles', color: 'lilac' },
@@ -10,6 +10,36 @@ export const TYPES = {
   flex: { label: 'Flex', icon: 'person-standing', color: 'mint' },
   cardio: { label: 'Cardio', icon: 'heart-pulse', color: 'peach' },
 };
+
+export const SPORT_ICONS = {
+  padel: 'Pádel', tennis: 'Tenis', football: 'Fútbol', footprints: 'Caminata',
+  pilates: 'Pilates', 'flower-2': 'Yoga', music: 'Baile', zumba: 'Zumba',
+  spinning: 'Spinning', badminton: 'Bádminton', running: 'Carrera',
+  volleyball: 'Voleibol', basketball: 'Baloncesto', mountain: 'Senderismo', activity: 'Otra',
+};
+
+const previousSportIcons = ['skating', 'boxing', 'bike'];
+
+export function sportKey(name) {
+  return name.trim().replace(/\s+/g, ' ').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+export function saveSport(data, name, icon, id = null) {
+  const next = structuredClone(data);
+  next.sports ??= [];
+  const label = name.trim().replace(/\s+/g, ' ');
+  const duplicate = next.sports.find(sport => sportKey(sport.label) === sportKey(label));
+  if (duplicate && !id) return { next, sport: duplicate };
+  if (duplicate && duplicate.id !== id) throw new Error('Ya existe una actividad con ese nombre.');
+  const sport = { id: id || `sport-${crypto.randomUUID()}`, label, icon };
+  if (id) {
+    const index = next.sports.findIndex(item => item.id === id);
+    if (index < 0) throw new Error('Actividad no disponible.');
+    next.sports[index] = sport;
+    for (const entry of next.activities) if (entry.type === id) entry.title = label;
+  } else next.sports.push(sport);
+  return { next, sport };
+}
 
 export function dateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -92,17 +122,76 @@ function validExercises(exercises) {
     (!exercise.url || safeUrl(exercise.url)));
 }
 
+export const CHALLENGE_GOALS = {
+  exercise: { label:'Ejercicio', icon:'dumbbell', unit:'min', initial:45, max:1440, step:1 },
+  water: { label:'Agua', icon:'droplets', unit:'L', initial:2, max:20, step:0.05 },
+  sleep: { label:'Sueño', icon:'moon', unit:'h', initial:8, max:24, step:0.25 },
+  steps: { label:'Pasos', icon:'footprints', unit:'pasos', initial:10000, max:200000, step:1 },
+  reading: { label:'Lectura', icon:'book-open', unit:'páginas', initial:20, max:10000, step:1 },
+};
+
+const defaultGoals = Object.fromEntries(Object.entries(CHALLENGE_GOALS).map(([key, goal]) => [key, goal.initial]));
+
+export function challengeDay(data, date) {
+  const plan = data.challenge?.plans.findLast(item => item.from <= date);
+  return { targets: plan?.targets || defaultGoals, done: data.challenge?.days[date] || [] };
+}
+
+export function updateChallenge(data, date, change) {
+  const next = structuredClone(data);
+  const { targets, done } = challengeDay(next, date);
+  next.challenge ??= { plans:[], days:{} };
+  const { plans, days } = next.challenge;
+  if (typeof change === 'string') {
+    days[date] = done.includes(change) ? done.filter(key => key !== change) : [...done, change];
+  }
+  if (typeof change !== 'string' || !plans.some(plan => plan.from <= date)) {
+    const plan = { from:date, targets:typeof change === 'string' ? { ...targets } : change };
+    next.challenge.plans = [...plans.filter(item => item.from !== date), plan].sort((first, second) => first.from.localeCompare(second.from));
+  }
+  return next;
+}
+
+function validChallenge(challenge) {
+  if (!Array.isArray(challenge?.plans) || !challenge.plans.length || !challenge.days || typeof challenge.days !== 'object' || Array.isArray(challenge.days)) return false;
+  let previous = '';
+  for (const plan of challenge.plans) {
+    if (!validDate(plan?.from) || plan.from <= previous) return false;
+    previous = plan.from;
+    for (const [key, goal] of Object.entries(CHALLENGE_GOALS)) {
+      const amount = plan.targets?.[key];
+      if (!Number.isFinite(amount) || amount <= 0 || amount > goal.max || Math.abs(amount / goal.step - Math.round(amount / goal.step)) > 1e-7) return false;
+    }
+  }
+  return Object.entries(challenge.days).every(([date, done]) => validDate(date) && date >= challenge.plans[0].from && Array.isArray(done) &&
+    new Set(done).size === done.length && done.every(key => typeof key === 'string' && Object.hasOwn(CHALLENGE_GOALS, key)));
+}
+
 export function validateStore(data) {
   if (!data || data.format !== 'cristina-diary' || data.version !== 1 || typeof data.demo !== 'boolean') throw new Error('Este archivo no es un respaldo compatible de Cristina.');
   data = structuredClone(data);
   data.activeWorkout ??= null;
+  if (data.challenge !== undefined && !validChallenge(data.challenge)) throw new Error('Los datos del reto diario no son válidos.');
   data.rewards ??= structuredClone(DEFAULT_REWARDS);
   data.rewardAwards ??= [];
   if (!data.settings || !['kg', 'lb'].includes(data.settings.unit) || !Number.isInteger(data.settings.rest) || data.settings.rest < 1 || data.settings.rest > 7200) throw new Error('Las preferencias del respaldo no son válidas.');
   if (!Array.isArray(data.activities) || data.activities.length > 50000 || !Array.isArray(data.routines) || data.routines.length > 1000) throw new Error('El respaldo contiene una colección no válida.');
+  data.sports ??= [];
+  if (!Array.isArray(data.sports)) throw new Error('Las actividades personalizadas no son válidas.');
+  const sportIds = new Set();
+  const names = new Set();
+  for (const sport of data.sports) {
+    if (!sport || !validText(sport.id, 42) || !/^sport-[a-f0-9-]{36}$/.test(sport.id) || sportIds.has(sport.id) ||
+        !validText(sport.label, 48) || !sportKey(sport.label) || names.has(sportKey(sport.label)) || typeof sport.icon !== 'string' ||
+        !(Object.hasOwn(SPORT_ICONS, sport.icon) || previousSportIcons.includes(sport.icon))) {
+      throw new Error('Las actividades personalizadas no son válidas.');
+    }
+    sportIds.add(sport.id);
+    names.add(sportKey(sport.label));
+  }
   const activityIds = new Set();
   for (const activity of data.activities) {
-    if (!validText(activity.id, 100) || !activity.id || activityIds.has(activity.id) || !validDate(activity.date) || !Object.hasOwn(TYPES, activity.type) ||
+    if (!validText(activity.id, 100) || !activity.id || activityIds.has(activity.id) || !validDate(activity.date) || !(Object.hasOwn(TYPES, activity.type) || sportIds.has(activity.type)) ||
       !boundedNumber(activity.calories, 10000) || !boundedNumber(activity.minutes, 1440) || !boundedNumber(activity.meters, 1000000) ||
       !validText(activity.notes) || !validText(activity.title, 150) || !validExercises(activity.exercises) ||
       !validText(activity.updatedAt, 100) || !Number.isFinite(Date.parse(activity.updatedAt)) ||

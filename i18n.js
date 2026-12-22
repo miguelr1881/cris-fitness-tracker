@@ -1,4 +1,13 @@
 const english = {
+  'Editar':'Edit',
+  'Ejercicio':'Exercise', 'Agua':'Water', 'Sueño':'Sleep', 'Pasos':'Steps', 'Lectura':'Reading', 'pasos':'steps', 'páginas':'pages',
+  'Mi constancia':'My consistency', 'metas de hoy':"today's goals", 'Semana anterior':'Previous week', 'Semana siguiente':'Next week',
+  'Cumplida':'Completed', 'Sin marcar':'Unchecked', 'Sin seguimiento':'Not tracked', 'Editar metas':'Edit goals',
+  'Reto diario':'Daily Challenge', 'Guardar desde hoy':'Save from today', 'Metas actualizadas desde hoy.':'Goals updated from today.', 'Los datos del reto diario no son válidos.':'Invalid Daily Challenge data.',
+  'clase':'class', 'clases':'classes', 'sesión':'session', 'sesiones':'sessions',
+  'Otras actividades':'Other activities', 'Nueva actividad':'New activity', 'Editar deporte':'Edit sport', 'Nombre de la actividad':'Activity name', 'Icono':'Icon',
+  'Pádel':'Padel', 'Tenis':'Tennis', 'Fútbol':'Soccer', 'Caminata':'Walking', 'Baile':'Dance', 'Ciclismo':'Cycling', 'Senderismo':'Hiking', 'Patinaje':'Skating', 'Voleibol':'Volleyball', 'Bádminton':'Badminton', 'Carrera':'Running', 'Boxeo':'Boxing', 'Baloncesto':'Basketball', 'Otra':'Other',
+  'Ya existe una actividad con ese nombre.':'An activity with this name already exists.', 'Actividad no disponible.':'Activity unavailable.', 'Las actividades personalizadas no son válidas.':'Invalid custom activities.',
   "Nueva versión disponible": "New version available", "Hay una nueva versión disponible.": "A new version is available.", "Actualizar": "Update", "Más tarde": "Later", "Termina la sesión y cierra la edición antes de actualizar.": "Finish your workout and close the editor before updating.", "No se pudo actualizar. Vuelve a intentarlo.": "Could not update. Please try again.",
   "clases de HIIT": "HIIT classes", "sesiones de Flex": "Flex sessions", "sesiones de Cardio": "Cardio sessions",
   "Horas": "Hours", "Minutos": "Minutes", "Elige una duración entre 1 minuto y 24 horas.": "Choose a duration between 1 minute and 24 hours.",
