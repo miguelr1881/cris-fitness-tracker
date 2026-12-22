@@ -1,6 +1,6 @@
-import { DEFAULT_REWARDS, METRICS, migrateRewardCopy, migrateRewardGoal, migrateRewardOrder } from './rewards.js';
+import { DEFAULT_REWARDS, METRICS, migrateRewardCopy, migrateRewardGoal, migrateRewardOrder, rewardIconKeys } from './rewards.js';
 
-export const VERSION = '0.13.2';
+export const VERSION = '0.14.0';
 export const STORAGE_KEY = 'cristina.diary.preview.v1';
 export const TYPES = {
   barre: { label: 'Barré', icon: 'sparkles', color: 'lilac' },
@@ -210,11 +210,35 @@ export function validateStore(data) {
     if (activity.workout !== undefined && (!validWorkout(activity.workout) || activity.type !== 'gym')) throw new Error('Las series del entrenamiento no son válidas.');
   }
   if (!Array.isArray(data.rewards) || data.rewards.length > 100 || !Array.isArray(data.rewardAwards) || data.rewardAwards.length > 500) throw new Error('Las recompensas no son válidas.');
-  data.rewards = migrateRewardOrder(data.rewards.map(migrateRewardCopy).map(migrateRewardGoal));
+  if (!data.seasons) data.rewards = migrateRewardOrder(data.rewards.map(migrateRewardCopy).map(migrateRewardGoal));
   data.rewardAwards = data.rewardAwards.map(migrateRewardCopy);
   if ([...data.rewards, ...data.rewardAwards].some(reward => reward.metric !== undefined && !Object.hasOwn(METRICS, reward.metric))) throw new Error('La meta de recompensa no es válida.');
-  const validReward = reward => reward && validText(reward.id, 100) && reward.id && (reward.kind === undefined || reward.kind === 'welcome') && validText(reward.name, 150) && reward.name.trim() && validText(reward.description, 320) && Number.isInteger(reward.days) && reward.days > 0 && reward.days <= (reward.metric === 'swim' ? 1000000 : 10000) && ['heart', 'cookie', 'ice-cream-bowl', 'gift', 'cup-soda', 'clapperboard', 'utensils', 'palmtree'].includes(reward.icon);
+  const validReward = reward => reward && validText(reward.id, 100) && reward.id && (reward.kind === undefined || reward.kind === 'welcome') && validText(reward.name, 150) && reward.name.trim() && validText(reward.description, 320) && Number.isInteger(reward.days) && reward.days > 0 && reward.days <= (reward.metric === 'swim' ? 1000000 : 10000) && rewardIconKeys.has(reward.icon);
   if (data.rewards.some(reward => !validReward(reward)) || new Set(data.rewards.map(reward => reward.id)).size !== data.rewards.length || data.rewardAwards.some(award => !validReward(award) || !validDate(award.earnedAt) || typeof award.seen !== 'boolean' || typeof award.redeemed !== 'boolean') || new Set(data.rewardAwards.map(award => award.id)).size !== data.rewardAwards.length) throw new Error('Hay una recompensa no válida en el respaldo.');
+  if (data.seasons !== undefined) {
+    const invalid = () => { throw new Error('Las temporadas no son válidas.'); };
+    const {name, past, future} = data.seasons || {};
+    if (!validText(name, 60) || !Array.isArray(past) || !Array.isArray(future) || !data.rewards.length || past.length + future.length >= 500) invalid();
+    const awarded = new Set(data.rewardAwards.map(item => item.id));
+    const ids = new Set(data.rewards.map(item => item.id));
+    let end = '';
+    for (const season of past) {
+      if (!season || !validText(season.name, 60) || !validDate(season.end) || season.end <= end || !Array.isArray(season.ids) || !season.ids.length || season.ids.length > 100) invalid();
+      end = season.end;
+      for (const id of season.ids) {
+        if (!awarded.has(id) || ids.has(id)) invalid();
+        ids.add(id);
+      }
+    }
+    for (const season of future) {
+      if (!season || !validText(season.name, 60) || !Array.isArray(season.rewards) || !season.rewards.length || season.rewards.length > 100) invalid();
+      for (const item of season.rewards) {
+        if (!validReward(item) || !Object.hasOwn(METRICS, item.metric) || ids.has(item.id) || awarded.has(item.id)) invalid();
+        ids.add(item.id);
+      }
+    }
+    if (new Set([...ids, ...awarded]).size > 500 || data.rewards.some(item => !Object.hasOwn(METRICS, item.metric))) invalid();
+  }
   return structuredClone(data);
 }
 

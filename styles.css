@@ -126,6 +126,38 @@ body:has(dialog[open]) .update-notice{visibility:hidden}
 .sport-toggle input:checked{background:var(--purple)}
 .sport-toggle input::before{content:'';display:block;width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 4px #402a5140;transition:transform .22s var(--glass-ease)}
 .sport-toggle input:checked::before{transform:translateX(18px)}
+.season-summary{padding:0 0 18px;text-align:left;overflow-wrap:anywhere}
+.season-summary>div,.season-picker,.season-tools{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.season-summary strong,.season-summary b{font-size:14px}
+.season-summary b{white-space:nowrap;color:var(--purple-dark);font-variant-numeric:tabular-nums}
+.season-summary small,.season-editor .muted-copy{display:block;font-size:12px;line-height:1.5;color:var(--muted);margin-top:7px}
+.season-summary progress{display:block;appearance:none;width:100%;height:6px;margin-top:10px;border:none;border-radius:6px;background:var(--lilac);overflow:hidden;accent-color:var(--purple-dark)}
+.season-summary progress::-webkit-progress-bar{background:var(--lilac)}
+.season-summary progress::-webkit-progress-value{background:var(--purple-dark);border-radius:6px}
+.season-history{border-bottom:1px solid var(--line)}
+.season-history summary{cursor:pointer;padding:16px 0;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.season-picker select{min-width:0;flex:1;text-overflow:ellipsis;border:1px solid var(--line);background:var(--lilac);color:var(--purple-dark);border-radius:8px;font-size:16px;font-weight:700;padding:10px;min-height:46px}
+.season-editor .earned-reward{padding:13px 0}
+.season-editor .earned-reward small{font-size:12px;line-height:1.4;margin-top:2px}
+.season-editor .earned-reward:disabled{opacity:1;cursor:default}
+.season-editor .earned-reward:disabled .activity-symbol:has(.lucide-check){background:#dceee4;color:#37684e}
+.season-editor .notice{margin-top:12px}
+.season-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px}
+.season-fields .field{min-width:0;align-self:end}
+.season-tools{flex-wrap:wrap}
+.reward-icons{border:0;min-width:0;padding:0;margin:0 0 16px}
+.reward-icons legend{font-size:13px;font-weight:700;margin-bottom:8px}
+.reward-icons select{width:100%;min-height:44px;padding:8px 12px;margin-bottom:8px;font-size:16px;border:1px solid var(--line);border-radius:8px;color:var(--purple-dark);background:var(--lilac)}
+.reward-icons>div{display:grid;grid-template-columns:repeat(4,minmax(44px,1fr));gap:8px}
+.reward-icons label{position:relative;display:grid;place-items:center;min-height:46px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--muted);cursor:pointer}
+.reward-icons input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.reward-icons label:has(:checked){background:var(--lilac);color:var(--purple-dark);border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+.reward-icons label:has(:focus-visible){outline:2px solid var(--purple-dark);outline-offset:2px}
+.reward-icons svg{width:22px;height:22px;pointer-events:none}
+.season-tools button,#season-form .text-button{min-height:44px}
+.season-delete{color:#a33852}
+.season-editor+.sheet-footer button{min-width:0;white-space:normal}
+@media(max-width:360px){.season-fields{display:block}.season-editor+.sheet-footer button{padding-inline:8px;font-size:13px}}
 .navigation [data-nav="challenge"][hidden]{display:none}
 @media(max-width:700px){
 	.sidebar .navigation:has([data-nav="challenge"][hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -174,14 +206,14 @@ dialog{box-shadow:0 25px 100px #2b173029,inset 0 1px 0 var(--glass-highlight)}
 .topbar .icon-button,.sheet-header .icon-button{border:1px solid var(--line);box-shadow:inset 0 1px 0 var(--glass-highlight);border-radius:50%}
 dialog::backdrop,#discard-dialog::backdrop{-webkit-backdrop-filter:blur(5px)}
 @media(max-width:700px){
-	.sidebar{--nav-surface:rgba(252,250,255,.52);--nav-duration:420ms;--nav-ease:cubic-bezier(.22,.61,.36,1);left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 2 * max(16px,env(safe-area-inset-left),env(safe-area-inset-right))));max-width:none;margin-inline:auto;border:1px solid #a28bad38;border-radius:30px;background:#fcfbfd;box-shadow:0 4px 16px -8px #43314f26,0 2px 6px #43314f00,inset 0 1px 0 #ffffffa6;backdrop-filter:none;-webkit-backdrop-filter:none;transition:width var(--nav-duration) var(--nav-ease),box-shadow var(--nav-duration) var(--nav-ease),background-color var(--nav-duration) var(--nav-ease)}
+	.sidebar{--nav-surface:rgba(252,250,255,.52);--nav-duration:340ms;--nav-ease:cubic-bezier(.32,.08,.24,1);left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));width:min(440px,calc(100% - 2 * max(16px,env(safe-area-inset-left),env(safe-area-inset-right))));max-width:none;margin-inline:auto;border:1px solid #a28bad38;border-radius:30px;background:#fcfbfd;box-shadow:0 4px 16px -8px #43314f26,0 2px 6px #43314f00,inset 0 1px 0 #ffffffa6;backdrop-filter:none;-webkit-backdrop-filter:none;transition:width var(--nav-duration) var(--nav-ease),box-shadow var(--nav-duration) var(--nav-ease),background-color var(--nav-duration) var(--nav-ease)}
 	.sidebar.nav-compact{--nav-surface:rgba(250,245,255,.86);--nav-duration:320ms;width:min(320px,calc(100% - 2 * max(32px,env(safe-area-inset-left),env(safe-area-inset-right))));box-shadow:0 10px 28px -8px #43314f59,0 2px 6px #43314f14,inset 0 1px 0 #ffffffe6}
 	.navigation{--nav-index:0;position:relative;isolation:isolate;padding:6px;gap:4px}
 	.navigation:has([data-nav="routines"].active){--nav-index:1}
 	.navigation:has([data-nav="progress"].active){--nav-index:2}
-	.navigation::before{content:"";box-sizing:border-box;position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 20px)/3);border:1px solid #b79dc352;border-radius:24px;background:var(--lilac);box-shadow:inset 0 1px 1px #ffffffb3;transform:translateX(calc(var(--nav-index)*(100% + 4px)));transition:transform 340ms var(--glass-ease);pointer-events:none}
+	.navigation::before{content:"";box-sizing:border-box;position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 20px)/3);border:1px solid #b79dc352;border-radius:24px;background:var(--lilac);box-shadow:inset 0 1px 1px #ffffffb3;transform:translateX(calc(var(--nav-index)*(100% + 4px)));transition:transform 340ms cubic-bezier(.25,.52,.26,1);pointer-events:none}
 	.nav-button{position:relative;z-index:1;min-width:0;height:54px;min-height:44px;padding:6px 4px;gap:4px;border-radius:24px;color:#514758;transition:height var(--nav-duration) var(--nav-ease),gap var(--nav-duration) var(--nav-ease),padding var(--nav-duration) var(--nav-ease),color 180ms ease}
-	.nav-button svg{stroke-width:1.8}
+	.nav-button svg{stroke-width:1.8;transition:height var(--nav-duration) var(--nav-ease),stroke-width 180ms ease}
 	.nav-button.active svg{stroke-width:2.2}
 	.sidebar.nav-compact .nav-button{height:46px;gap:2px;padding:3px 4px}
 	.nav-button.active{color:var(--purple-dark)}

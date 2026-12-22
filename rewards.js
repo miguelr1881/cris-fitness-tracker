@@ -1,5 +1,13 @@
 import { t } from './i18n.js';
 
+export const REWARD_ICONS = {
+  Detalles: {heart:'Cariño', gift:'Regalo', 'flower-2':'Flores', gem:'Joyería', 'shopping-bag':'Compras', shirt:'Ropa', 'book-open':'Libro', sparkles:'Sorpresa'},
+  Comida: {cookie:'Chocolate', 'ice-cream-bowl':'Postre', 'cup-soda':'Bebida', coffee:'Café', 'cake-slice':'Pastel', croissant:'Desayuno', pizza:'Pizza', sushi:'Sushi'},
+  Citas: {clapperboard:'Cine', utensils:'Restaurante', bath:'Spa', wine:'Brindis', music:'Concierto', ticket:'Entradas', camera:'Fotos', 'gamepad-2':'Juegos'},
+  Viajes: {palmtree:'Playa', hotel:'Hotel', plane:'Avión', car:'Paseo', sailboat:'Velero', mountain:'Montaña', tent:'Camping', sunset:'Atardecer'}
+};
+export const rewardIconKeys = new Set(Object.values(REWARD_ICONS).flatMap(group => Object.keys(group)));
+
 const GOALS = [['barre',8],['swim',2000],['gym',6],['barre',16],['swim',5000],['gym',15],['barre',30],['gymSets',150],['swim',15000],['gym',40],['barre',60],['gym',80]];
 const OLD_DAYS = [8,16,25,36,48,64,80,100,125,155,190,240];
 export const METRICS = { barre: 'clases de Barré / HIT', swim: 'metros nadados', gym: 'sesiones de gimnasio', gymSets: 'series completadas de gimnasio', days: 'días activos', heat: 'clases de HIIT', flex: 'sesiones de Flex', cardio: 'sesiones de Cardio' };
@@ -69,19 +77,80 @@ export function activeDays(data, today) {
   return new Set(data.activities.filter(activity => activity.date <= today).map(activity => activity.date)).size;
 }
 
+const seasonGoals = [
+  ['first-class','barre',1], ['cookies','barre',8], ['mazapan','gym',6], ['yogs','swim',2000], ['bubble-tea','barre',16],
+  ['myka','swim',8500], ['cinema','days',55], ['cookies','gym',10], ['nacion','barre',37], ['bubble-tea','days',77],
+  ['kimchis','barre',44], ['yogs','swim',16500], ['hikari','days',98], ['mazapan','gym',17], ['riverside','barre',60],
+  ['bubble-tea','days',120], ['pf-changs','swim',23000], ['myka','barre',70], ['restaurant-choice','days',140], ['beach','days',150]
+];
+
+export function copySeason(rewards) {
+  return { name:'', rewards:rewards.filter(item => item.kind !== 'welcome').map(({name, description, days, metric, icon}) => ({
+    id:crypto.randomUUID(), name, description, days, metric:metric ?? 'days', icon
+  })) };
+}
+
+export function prepareSeasons(data) {
+  const next = structuredClone(data);
+  const earned = new Set(data.rewardAwards.map(item => item.id));
+  const used = new Set();
+  const yogurts = data.rewards.filter(item => ['yogs','myka'].includes(item.id));
+  const firstYogurt = yogurts.find(item => earned.has(item.id)) || yogurts.find(item => item.name.toLowerCase().includes('yogs')) || yogurts.find(item => item.id === 'yogs');
+  const yogurtSlots = new Map();
+  if (yogurts.length === 2) {
+    yogurtSlots.set('yogs',firstYogurt);
+    yogurtSlots.set('myka',yogurts.find(item => item !== firstYogurt));
+  }
+  const plan = seasonGoals.map(([key, metric, days]) => {
+    const original = yogurtSlots.get(key) || data.rewards.find(item => item.id === key);
+    const source = original || DEFAULT_REWARDS.find(item => item.id === key);
+    if (used.has(source.id)) return { ...source, id:crypto.randomUUID(), metric, days };
+    used.add(source.id);
+    return earned.has(source.id) ? source : { ...source, metric, days };
+  });
+  plan.splice(-1, 0, ...data.rewards.filter(item => !used.has(item.id)));
+  if (data.seasons || earned.has(plan.at(-1).id) || plan.length > 100) throw new Error('No se puede aplicar esta plantilla.');
+  next.rewards = plan;
+  const template = copySeason(plan).rewards;
+  Object.assign(template[0], {metric:'days',days:5});
+  Object.assign(template[1], {metric:'swim',days:2500});
+  Object.assign(template[2], {metric:'barre',days:12});
+  Object.assign(template[3], {metric:'days',days:32});
+  next.seasons = {name:'', past:[], future:Array.from({length:4}, () => copySeason(template))};
+  return next;
+}
+
+export function seasonData(data) {
+  const end = data.seasons?.past.at(-1)?.end;
+  return end ? { activities:data.activities.filter(item => item.date > end) } : data;
+}
+
 export function rewardProgress(data, today) {
   const earned = new Set(data.rewardAwards.map(award => award.id));
   const pending = data.rewards.filter(reward => !earned.has(reward.id));
-  return { count: pending.length ? rewardCount(data, pending[0], today) : 0, next: pending[0] || null, following: pending[1] || null, followingCount: pending[1] ? rewardCount(data, pending[1], today) : 0, hidden: Math.max(0, pending.length - 2) };
+  const current = seasonData(data);
+  return { done:data.rewards.length - pending.length, count: pending.length ? rewardCount(current, pending[0], today) : 0, next: pending[0] || null, following: pending[1] || null, followingCount: pending[1] ? rewardCount(current, pending[1], today) : 0, hidden: Math.max(0, pending.length - 2) };
 }
 
 export function unlockRewards(data, today) {
   const next = structuredClone(data);
   const earned = new Set(next.rewardAwards.map(award => award.id));
+  const current = seasonData(next);
+  const final = next.seasons && next.rewards.at(-1);
   for (const reward of next.rewards) {
-    if (!earned.has(reward.id) && rewardCount(next, reward, today) >= reward.days) {
+    if (reward === final && next.rewards.some(item => item !== final && !earned.has(item.id))) break;
+    if (!earned.has(reward.id) && rewardCount(current, reward, today) >= reward.days) {
       next.rewardAwards.push({ ...reward, earnedAt: today, seen: false, redeemed: false });
+      earned.add(reward.id);
     }
+  }
+  if (final && earned.has(final.id) && next.seasons.future.length) {
+    const {name, past, future} = next.seasons;
+    const end = next.rewardAwards.find(item => item.id === final.id).earnedAt;
+    past.push({name, end, ids:next.rewards.map(item => item.id)});
+    const following = future.shift();
+    next.seasons.name = following.name;
+    next.rewards = following.rewards;
   }
   return next;
 }

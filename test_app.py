@@ -924,13 +924,15 @@ class DiaryTests(unittest.TestCase):
         bar.evaluate('element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished))')
         compact_width = bar.bounding_box()['width']
         for destination in ['challenge', 'routines']:
-            width, active = bar.evaluate('''async (element, destination) => {
+            width, active, retained = bar.evaluate('''async (element, destination) => {
+                const icons = [...element.querySelectorAll('.nav-button svg')];
                 element.querySelector(`[data-nav="${destination}"]`).click();
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                return [element.getBoundingClientRect().width, element.querySelector('.active').dataset.nav];
+                return [element.getBoundingClientRect().width, element.querySelector('.active').dataset.nav, icons.filter(icon => icon.isConnected).length];
             }''', destination)
             self.assertAlmostEqual(width, compact_width, delta=1)
             self.assertEqual(active, destination)
+            self.assertEqual(retained, 4)
         bar.dispatch_event('pointerdown')
         self.page.wait_for_timeout(400)
         self.assertAlmostEqual(bar.bounding_box()['width'], compact_width, delta=1)
@@ -1113,6 +1115,120 @@ class DiaryTests(unittest.TestCase):
         self.assertIn('Siguiente sorpresa', self.page.locator('#sheet').inner_text())
         self.assertIn('Secreto no visible', self.page.locator('.following-reward').inner_text())
 
+    def test_reward_season_editor(self):
+        self.page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const state = model.validateStore(model.emptyStore());
+            state.rewards.find(item => item.id === 'myka').name = 'Yogurt Yogs';
+            state.rewards.find(item => item.id === 'yogs').name = 'Yogurt Myka';
+            state.rewardAwards = state.rewards.slice(0,5).map((item,index) => ({...item,earnedAt:'2026-09-24',redeemed:index===1,seen:true}));
+            model.saveStore(state);
+        }''')
+        self.page.reload()
+        self.page.locator('#launch-screen').wait_for(state='hidden')
+        before = self.stored()
+        self.page.locator('.mobile-settings').click()
+        self.page.locator('[data-action=manage-rewards]').click()
+        self.page.locator('[name=pin]').fill('1318')
+        self.page.locator('#reward-pin-form button').click()
+        self.page.locator('[data-action=season-preview]').click()
+        self.assertEqual(self.stored(), before)
+        self.page.locator('[data-action=season-activate]').click()
+        active = self.stored()
+        self.assertEqual(active['rewardAwards'], before['rewardAwards'])
+        self.assertEqual(self.page.locator('.reward-admin button:disabled').count(), 5)
+        self.assertEqual(len(active['rewards']), 20)
+        self.assertEqual(active['rewards'][5]['name'], before['rewards'][5]['name'])
+        self.assertEqual([len(item['rewards']) for item in active['seasons']['future']], [19]*4)
+        for season in active['seasons']['future']:
+            self.assertFalse(any(item.get('kind') == 'welcome' for item in season['rewards']))
+            self.assertEqual([item['name'] for item in season['rewards']], [item['name'] for item in active['rewards'][1:]])
+        pending = active['rewards'][5:]
+        self.assertEqual([item['icon'] for item in pending[1::2]], ['clapperboard'] + ['utensils']*6)
+        self.assertEqual(pending[-1]['icon'], 'palmtree')
+        self.assertEqual(active['rewards'][:5], before['rewards'][:5])
+        self.page.locator('#season-choice').select_option('1')
+        self.page.locator('[data-action=edit-reward]').first.click()
+        self.page.locator('[data-action=reward-copy]').click()
+        self.page.locator('#reward-form [name=name]').fill('Una copia')
+        self.page.locator('[name=days]').fill('57')
+        self.page.locator('[name=position]').select_option(value='3')
+        self.assertEqual(self.page.locator('.reward-icons svg').count(), 32)
+        for group in ['Detalles','Comida','Citas','Viajes']:
+            self.page.locator('#reward-category').select_option(value=group)
+            self.assertEqual(self.page.locator('.reward-icons svg:visible').count(), 8)
+        self.page.locator('[name=icon][value=plane]').check()
+        self.page.locator('#reward-form [type=submit]').click()
+        edited = self.stored()
+        self.assertEqual(edited['rewards'], active['rewards'])
+        self.assertEqual(edited['seasons']['future'][1:], active['seasons']['future'][1:])
+        self.assertEqual(edited['seasons']['future'][0]['rewards'][2]['name'], 'Una copia')
+        self.assertEqual(edited['seasons']['future'][0]['rewards'][2]['icon'], 'plane')
+        self.assertEqual(edited['seasons']['future'][0]['rewards'][0], active['seasons']['future'][0]['rewards'][0])
+        self.assertEqual(edited['rewardAwards'], before['rewardAwards'])
+        self.page.locator('[data-action=season-copy]').click()
+        self.assertEqual(self.page.locator('[name=source]').input_value(), '1')
+        self.page.locator('#season-copy-form [type=submit]').click()
+        self.assertEqual(self.page.locator('#season-choice').input_value(), '5')
+        self.assertEqual(self.stored()['seasons']['future'][-1]['rewards'][2]['name'], 'Una copia')
+        self.page.locator('[data-action=season-options]').click()
+        self.page.locator('[data-action=season-delete]').click()
+        self.assertEqual(self.stored(), edited)
+
+    def test_season_final_and_next_reward(self):
+        result = self.page.evaluate('''async () => {
+            const model = await import('./store.js');
+            const logic = await import('./rewards.js');
+            const data = logic.prepareSeasons(model.validateStore(model.emptyStore()));
+            const example = model.makeDemo().activities[0];
+            data.rewards = [{...data.rewards[1],days:1},{...data.rewards.at(-1),days:1}];
+            data.activities = [{...example, type:'cardio', date:'2026-10-01'}];
+            const blocked = logic.unlockRewards(data,'2026-10-01');
+            blocked.activities.push({...example,id:'next-class',date:'2026-10-02',type:'barre'});
+            const completed = logic.unlockRewards(blocked,'2026-10-02');
+            const progress = logic.rewardProgress(completed,'2026-10-02');
+            completed.activities.push({...example,id:'another-class',date:'2026-10-03',type:'barre'});
+            const saved = logic.unlockRewards(completed,'2026-10-03');
+            saved.rewardAwards.forEach(item => item.seen = true);
+            model.saveStore(saved);
+            const restored = model.loadStore();
+            return [blocked.rewardAwards.length,progress.count,logic.rewardProgress(restored,'2026-10-03').count,
+                restored.activities.length,restored.rewardAwards.length,restored.seasons.past.length,restored.seasons.future.length];
+        }''')
+        self.assertEqual(result, [0,0,1,3,2,1,3])
+        self.page.reload()
+        self.page.locator('#launch-screen').wait_for(state='hidden')
+        self.page.locator('[data-action=rewards]:visible').first.click()
+        self.assertIn('Temporada 2', self.page.locator('.season-summary').inner_text())
+        self.assertEqual(self.page.locator('.next-reward h3').inner_text(), self.stored()['rewards'][0]['name'])
+        self.page.locator('.season-history summary').click()
+        self.page.locator('.season-history [data-id=beach]').click()
+        self.page.locator('[data-action=redeem-reward]').click()
+        self.assertTrue(self.stored()['rewardAwards'][-1]['redeemed'])
+        self.assertEqual(self.page.locator('#sheet-title').inner_text(), 'Temporada 1 completada')
+        self.page.locator('[data-action=share-award]').click()
+        image = self.page.locator('#reward-canvas')
+        self.page.wait_for_function("document.querySelector('#reward-canvas')?.getAttribute('aria-label').includes('Empieza la temporada 2')", timeout=4000)
+        self.assertIn('Temporada 1 completada. 2 de 2 recompensas', image.get_attribute('aria-label'))
+        with self.page.expect_download() as download:
+            self.page.locator('[data-action=save-reward-image]').click()
+        download.value.save_as(SCREENSHOTS / 'season-final.png')
+        self.page.locator('[data-action=close-sheet]').first.click()
+        self.page.locator('.mobile-settings').click()
+        self.page.locator('[data-action=manage-rewards]').click()
+        self.page.locator('[name=pin]').fill('1318')
+        self.page.locator('#reward-pin-form button').click()
+        self.page.locator('[data-action=season-copy]').click()
+        self.page.locator('[name=source]').select_option(value='0')
+        self.page.locator('#season-copy-form [type=submit]').click()
+        restored = self.stored()
+        copied = restored['seasons']['future'][-1]['rewards']
+        self.assertEqual(len(copied), 2)
+        self.assertEqual(copied[-1]['icon'], 'palmtree')
+        self.assertNotEqual(copied[-1]['id'], 'beach')
+        self.assertFalse({'seen','redeemed','earnedAt'}.intersection(copied[-1]))
+        self.assertTrue(restored['rewardAwards'][-1]['redeemed'])
+
     def test_reward_config_backup_and_retroactive_days(self):
         result = self.page.evaluate("""async () => {
           const model = await import('./store.js');
@@ -1223,6 +1339,7 @@ class DiaryTests(unittest.TestCase):
         result = self.page.evaluate("""async () => {
           const { createSync } = await import('./sync.js');
           const { emptyStore, validateStore } = await import('./store.js');
+          const { prepareSeasons } = await import('./rewards.js');
           const records = new Map();
           const storage = { getItem:key => records.get(key) || null, setItem:(key,value) => records.set(key,value) };
           const remote = new Map();
@@ -1244,6 +1361,7 @@ class DiaryTests(unittest.TestCase):
           const sync = createSync({client,storage,apply:value => active=value});
           await sync.activate({user:{id:identity}});
           const newAccount = sync.confirmed && !sync.hasRemoteCopy;
+          active = prepareSeasons(active);
           active.settings.rest = 61;
           sync.adapter.setItem('',JSON.stringify(active));
           await sync.flush();
@@ -1251,6 +1369,7 @@ class DiaryTests(unittest.TestCase):
           const savedAccount = sync.confirmed && sync.hasRemoteCopy;
           offline = true;
           active.settings.rest = 62;
+          active.seasons.future[0].name = 'Offline';
           sync.adapter.setItem('',JSON.stringify(active));
           await sync.flush();
           const pending = sync.pending;
@@ -1268,12 +1387,14 @@ class DiaryTests(unittest.TestCase):
           const resumed = active.settings.rest;
           remote.get(identity).revision += 1;
           remote.get(identity).payload.settings.rest = 90;
+          remote.get(identity).payload.seasons.future[0].name = 'Remote';
           await sync.flush();
           const conflict = sync.conflict;
           const intact = remote.get(identity).payload.settings.rest;
           await sync.resolve(false);
           const recovered = active.settings.rest;
           const backup = JSON.parse(sync.recovery()).payload.settings.rest;
+          if (active.seasons.future[0].name !== 'Remote' || JSON.parse(sync.recovery()).payload.seasons.future[0].name !== 'Offline') throw Error('Season conflict lost');
           let demoRejected = false;
           try { sync.adapter.setItem('',JSON.stringify({...active,demo:true})); } catch { demoRejected=true; }
           sync.detach();
@@ -1518,6 +1639,26 @@ class DiaryTests(unittest.TestCase):
             self.assertEqual(other.locator('[data-goal="reading"]').get_attribute('aria-pressed'), 'true')
             other.locator('[data-goal="water"]').click()
             other.locator('[data-nav="diary"]').click()
+            other.locator('.mobile-settings').click()
+            other.locator('[data-action=manage-rewards]').click()
+            other.locator('[name=pin]').fill('1318')
+            other.locator('#reward-pin-form button').click()
+            other.locator('[data-action=season-preview]').click()
+            other.locator('[data-action=season-activate]').click()
+            other.locator('#season-choice').select_option('1')
+            other.locator('[data-action=season-copy]').click()
+            other.locator('#season-copy-form [type=submit]').click()
+            self.assertEqual(other.locator('#season-choice').input_value(), '5')
+            other.locator('[data-action=season-options]').click()
+            other.locator('[name=seasonName]').fill('Prueba sin conexión')
+            other.locator('#season-form [type=submit]').click()
+            other.locator('[data-action=edit-reward]').first.click()
+            other.locator('#reward-form [name=name]').fill('Regalo de prueba')
+            other.locator('#reward-category').select_option(value='Comida')
+            other.locator('[name=icon][value=sushi]').check()
+            other.locator('[name=days]').fill('7')
+            other.locator('#reward-form [type=submit]').click()
+            other.locator('[data-action=close-sheet]').first.click()
             other.locator('.quick-action[data-type="barre"]').click()
             other.locator('[name="calories"]').fill('456')
             other.get_by_role('button', name='Guardar actividad', exact=True).click()
@@ -1532,6 +1673,19 @@ class DiaryTests(unittest.TestCase):
             other.wait_for_function('key => JSON.parse(localStorage.getItem(key)).dirty === false', arg=account_key)
             self.assertEqual(database['row']['payload']['activities'][-1]['calories'], 456)
             self.assertEqual(list(database['row']['payload']['challenge']['days'].values()), [['reading','water']])
+            self.assertEqual(database['row']['payload'], pending_copy['payload'])
+            future = database['row']['payload']['seasons']['future']
+            self.assertEqual(len(future), 5)
+            self.assertEqual(future[-1]['name'], 'Prueba sin conexión')
+            gift = future[-1]['rewards'][0]
+            self.assertEqual((gift['name'],gift['icon'],gift['days']), ('Regalo de prueba','sushi',7))
+            self.assertNotEqual(future[0]['rewards'][0]['id'], gift['id'])
+            self.assertLess(len(json.dumps(pending_copy['payload'],ensure_ascii=False).encode()), 5242880)
+            self.page.reload()
+            self.page.wait_for_function('([key, revision]) => JSON.parse(localStorage.getItem(key)).revision === revision', arg=[account_key,database['row']['revision']], timeout=8000)
+            restored = self.page.evaluate('key => JSON.parse(localStorage.getItem(key))', account_key)
+            self.assertFalse(restored['dirty'])
+            self.assertEqual(restored['payload'], pending_copy['payload'])
             other.locator('.mobile-settings').click()
             other.get_by_role('button', name='Mi cuenta', exact=True).click()
             other.get_by_role('button', name='Cerrar sesión', exact=True).click()

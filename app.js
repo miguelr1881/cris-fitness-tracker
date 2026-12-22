@@ -63,11 +63,15 @@ const sportPaths = {
 };
 
 function icon(name, className = '') {
+  if (name === 'sushi') return '<svg aria-hidden="true" class="lucide" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><ellipse cx="12" cy="8" rx="9" ry="5"/><ellipse cx="12" cy="8" rx="3" ry="1.6"/><path d="M3 8v8a9 5 0 0 0 18 0V8"/></svg>';
   if (Object.hasOwn(sportPaths, name)) return `<svg aria-hidden="true" class="lucide" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${sportPaths[name]}"/></svg>`;
   return t`<i data-lucide="${name}"${className ? t` class="${className}"` : ''} aria-hidden="true"></i>`;
 }
 
-function icons() { globalThis.lucide?.createIcons({ attrs: { 'aria-hidden': 'true' } }); }
+function icons() {
+  globalThis.lucide?.createIcons({ attrs: { 'aria-hidden': 'true' } });
+  document.querySelectorAll('.navigation svg[data-lucide]').forEach(symbol => symbol.removeAttribute('data-lucide'));
+}
 function formatDate(key, options) { return parseDate(key).toLocaleDateString(locale(), options); }
 function monthLabel(key) { return formatDate(key, { month: 'long', year: 'numeric' }); }
 function dayLabel(key) { return key === today ? t('Hoy') : formatDate(key, { weekday: 'long', day: 'numeric', month: 'short' }); }
@@ -786,7 +790,7 @@ function bindAdaptiveNavigation() {
     expandTimer = setTimeout(() => {
       expandTimer = 0;
       if (!pressing && position() <= 24) reset();
-    }, 350);
+    }, 165);
   };
   const update = () => {
     frame = 0;
