@@ -920,7 +920,21 @@ class DiaryTests(unittest.TestCase):
             self.page.screenshot(path=str(SCREENSHOTS / f'nav-expanded-{width}.png'))
         self.page.evaluate("scrollTo({top:400,behavior:'instant'})")
         self.page.wait_for_function("document.querySelector('.sidebar').classList.contains('nav-compact')")
-        self.page.locator('[data-nav="routines"]').click()
+        bar = self.page.locator('.sidebar')
+        bar.evaluate('element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished))')
+        compact_width = bar.bounding_box()['width']
+        for destination in ['challenge', 'routines']:
+            width, active = bar.evaluate('''async (element, destination) => {
+                element.querySelector(`[data-nav="${destination}"]`).click();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                return [element.getBoundingClientRect().width, element.querySelector('.active').dataset.nav];
+            }''', destination)
+            self.assertAlmostEqual(width, compact_width, delta=1)
+            self.assertEqual(active, destination)
+        bar.dispatch_event('pointerdown')
+        self.page.wait_for_timeout(400)
+        self.assertAlmostEqual(bar.bounding_box()['width'], compact_width, delta=1)
+        bar.dispatch_event('pointercancel')
         self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
         self.assertEqual(self.page.locator('[data-nav="routines"]').get_attribute('aria-current'), 'page')
         self.page.locator('[data-nav="diary"]').click()

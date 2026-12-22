@@ -770,10 +770,23 @@ function bindAdaptiveNavigation() {
   let travel = 0;
   let frame = 0;
   let pressing = false;
+  let expandTimer = 0;
   const reset = () => {
+    clearTimeout(expandTimer);
+    expandTimer = 0;
     bar.classList.remove('nav-compact');
     previous = position();
     travel = 0;
+  };
+  const afterNavigation = () => {
+    if (!bar.classList.contains('nav-compact') || reduced.matches) return reset();
+    previous = position();
+    travel = 0;
+    clearTimeout(expandTimer);
+    expandTimer = setTimeout(() => {
+      expandTimer = 0;
+      if (!pressing && position() <= 24) reset();
+    }, 350);
   };
   const update = () => {
     frame = 0;
@@ -789,7 +802,7 @@ function bindAdaptiveNavigation() {
     if (!mobile.matches || reduced.matches || sheet.open || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select') || bar.querySelector(':focus-visible')) { reset(); return; }
     const delta = current - previous;
     previous = current;
-    if (pressing) { travel = 0; return; }
+    if (pressing || (expandTimer && current <= 24)) { travel = 0; return; }
     if (current <= 24) { reset(); return; }
     if (!delta) return;
     travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
@@ -812,14 +825,19 @@ function bindAdaptiveNavigation() {
   }
   reduced.addEventListener('change', reset);
   bar.addEventListener('pointerdown', () => { pressing = true; });
-  addEventListener('pointerup', () => { pressing = false; });
-  addEventListener('pointercancel', () => { pressing = false; });
+  const release = () => {
+    if (!pressing) return;
+    pressing = false;
+    if (!expandTimer && position() <= 24 && bar.classList.contains('nav-compact')) afterNavigation();
+  };
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
   bar.addEventListener('focusin', event => { if (event.target.matches(':focus-visible')) reset(); });
   new MutationObserver(() => { if (sheet.open) reset(); }).observe(sheet, {attributes:true, attributeFilter:['open']});
-  return reset;
+  return afterNavigation;
 }
 
-const resetNavigation = bindAdaptiveNavigation();
+const settleNavigation = bindAdaptiveNavigation();
 
 function navigate(next) {
   if (sheet.open && !closeSheet(false, () => navigate(next))) return;
@@ -829,7 +847,7 @@ function navigate(next) {
   history.replaceState(null, '', t`#${view}`);
   render();
   scrollTo({ top: 0, behavior: 'instant' });
-  resetNavigation();
+  settleNavigation();
 }
 
 document.addEventListener('click', async event => {
