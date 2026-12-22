@@ -156,7 +156,18 @@ body:has(dialog[open]) .update-notice{visibility:hidden}
 .reward-icons svg{width:22px;height:22px;pointer-events:none}
 .season-tools button,#season-form .text-button{min-height:44px}
 .season-delete{color:#a33852}
+html:has(#sheet[open] .season-editor),html:has(#sheet[open] :is(#reward-form,#season-form,#season-copy-form)){overflow:hidden;overscroll-behavior:none}
+#sheet:has(.season-editor,#reward-form,#season-form,#season-copy-form){
+	height:min(850px,92svh);overflow:hidden;
+	#sheet-body,form{display:flex;flex-direction:column;min-height:0;height:100%}
+	.sheet-header,.sheet-footer{position:relative;flex:none}
+	.sheet-content{flex:1;min-height:0;overflow:auto;overscroll-behavior-y:contain;scroll-padding-block:16px}
+}
 .season-editor+.sheet-footer button{min-width:0;white-space:normal}
+@media(prefers-reduced-motion:no-preference){
+	#sheet :is(.season-editor,#reward-form .sheet-content,#season-form .sheet-content,#season-copy-form .sheet-content){animation:editor-enter 180ms ease-out}
+	@keyframes editor-enter{from{opacity:.55;transform:translateX(6px)}}
+}
 @media(max-width:360px){.season-fields{display:block}.season-editor+.sheet-footer button{padding-inline:8px;font-size:13px}}
 .navigation [data-nav="challenge"][hidden]{display:none}
 @media(max-width:700px){

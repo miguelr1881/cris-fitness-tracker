@@ -318,7 +318,7 @@ function closeSheet(force = false, continuation = null) {
     pendingExternalData = null;
     render();
   }
-  if (modalOpener?.isConnected) modalOpener.focus();
+  if (modalOpener?.isConnected) modalOpener.focus({preventScroll:true});
   queueMicrotask(showRewardNotification);
   return true;
 }
@@ -1108,7 +1108,12 @@ const training = createTraining({ getData: () => data, commit, escape, icon, ico
   openTimer: seconds => { if (seconds) { timer.mode = 'rest'; setTimerDuration(seconds, false); } else timerSheet(); },
   openActivity,
 });
-const rewardsUI = createRewards({ getData: () => data, commit, escape, icon, icons, openSheet, closeSheet, render, toast, download });
+function returnToRewards(manage) {
+  if ((sheetDirty || pendingExternalData) && !closeSheet(false, manage)) return;
+  manage();
+}
+
+const rewardsUI = createRewards({ getData: () => data, commit, escape, icon, icons, openSheet, returnToRewards, render, toast, download });
 cloud = createCloud({ getData: () => data, escape, icon, icons, openSheet, closeSheet, toast, download, goDiary: () => navigate('diary'),
   canSwitch: () => !sheet.open && !data.activeWorkout && !timer.running && !blocked,
   apply: incoming => { data = incoming; showingWorkout = false; pendingExternalData = null; stopWorkoutTimer(); render(); },

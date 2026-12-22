@@ -3,7 +3,8 @@ import { dateKey } from './store.js';
 import { DEFAULT_REWARDS, METRICS, REWARD_ICONS, copySeason, prepareSeasons, rewardCount, rewardGoal, rewardProgress, seasonData, unlockRewards } from './rewards.js';
 
 export function createRewards(api) {
-  const { getData, commit, escape, icon, openSheet, closeSheet, render, toast, download } = api;
+  const { getData, commit, escape, icon, openSheet, returnToRewards, render, toast, download } = api;
+  let listPosition = null;
   let rewardDraft = null;
   let shareAward = null;
   let imageBlob = null;
@@ -131,6 +132,9 @@ export function createRewards(api) {
     openSheet(preview ? t('Vista previa') : t('Editar recompensas'), t`<div class="sheet-content season-editor">${toolbar}
       ${preview ? t`<p class="notice">Se ajustarán las metas pendientes. Los regalos ganados no cambian.</p>` : ''}
       <div class="reward-admin">${rows}</div></div>`, t`<footer class="sheet-footer">${preview ? t`<button class="secondary-button" data-action="season-cancel">Volver</button><button class="primary-button" data-action="season-activate">Activar temporadas</button>` : t`<button class="primary-button" data-action="new-reward" ${list.length >= 100 || (seasons && earned.has(list.at(-1).id)) ? 'disabled' : ''}>${icon('plus')}Añadir recompensa</button>`}</footer>`);
+    const listView = document.querySelector('.season-editor');
+    if (listPosition?.season === selected) listView.scrollTop = listPosition.top;
+    listPosition = null;
     document.querySelector('#season-choice')?.addEventListener('change', event => { selected = Number(event.target.value); manage(); });
   }
 
@@ -140,7 +144,6 @@ export function createRewards(api) {
     if (!commit(updated)) return;
     selected = preview || next.seasons?.past.length !== updated.seasons?.past.length ? 0 : destination;
     preview = null;
-    closeSheet(true);
     render();
     const unseen = getData().rewardAwards.find(award => !award.seen);
     if (unseen) celebrate(unseen); else manage();
@@ -283,7 +286,7 @@ export function createRewards(api) {
       try { preview = prepareSeasons(next); manage(); } catch (error) { toast(error.message); }
     } else if (name === 'season-options') seasonOptions();
     else if (name === 'reward-back') {
-      if (closeSheet(false, manage)) manage();
+      returnToRewards(manage);
     } else if (name === 'season-copy') chooseSeason(next);
     else if (name === 'season-delete' && selected && confirm(t('¿Eliminar esta temporada futura y sus regalos?'))) {
       next.seasons.future.splice(selected-1,1);
@@ -303,7 +306,10 @@ export function createRewards(api) {
   }
 
   async function action(name, button) {
-    if (name === 'manage-rewards') { preview = null; selected = 0; rewardDraft = null; }
+    if (name === 'manage-rewards') { preview = null; selected = 0; rewardDraft = null; listPosition = null; }
+    if (editorOpen && ['edit-reward','new-reward','season-options','season-copy'].includes(name)) {
+      listPosition = {season:selected, top:document.querySelector('.season-editor').scrollTop};
+    }
     if (editorOpen && (name?.startsWith('season-') || ['reward-back','reward-copy','reward-delete'].includes(name))) { editorAction(name,button); return true; }
     if (name === 'rewards') { show(); return true; }
     if (name === 'manage-rewards') { editorOpen = false; openSheet(t('Acceso a recompensas'), t('<form id="reward-pin-form"><div class="sheet-content"><label class="field"><span>PIN de Miguel</span><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"></label><p id="pin-error" role="alert"></p></div><footer class="sheet-footer"><button type="submit" class="primary-button">Desbloquear</button></footer></form>')); return true; }
@@ -336,7 +342,7 @@ export function createRewards(api) {
   function submit(event) {
     if (event.target.id === 'reward-pin-form') {
       event.preventDefault();
-      if (new FormData(event.target).get('pin') === '1318') { editorOpen = true; closeSheet(true); manage(); }
+      if (new FormData(event.target).get('pin') === '1318') { editorOpen = true; manage(); }
       else { document.querySelector('#pin-error').textContent = t('PIN incorrecto'); event.target.elements.pin.value = ''; event.target.elements.pin.focus(); }
       return true;
     }

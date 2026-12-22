@@ -1,10 +1,10 @@
 import { t } from './i18n.js';
 
 export const REWARD_ICONS = {
-  Detalles: {heart:'Cariño', gift:'Regalo', 'flower-2':'Flores', gem:'Joyería', 'shopping-bag':'Compras', shirt:'Ropa', 'book-open':'Libro', sparkles:'Sorpresa'},
-  Comida: {cookie:'Chocolate', 'ice-cream-bowl':'Postre', 'cup-soda':'Bebida', coffee:'Café', 'cake-slice':'Pastel', croissant:'Desayuno', pizza:'Pizza', sushi:'Sushi'},
-  Citas: {clapperboard:'Cine', utensils:'Restaurante', bath:'Spa', wine:'Brindis', music:'Concierto', ticket:'Entradas', camera:'Fotos', 'gamepad-2':'Juegos'},
-  Viajes: {palmtree:'Playa', hotel:'Hotel', plane:'Avión', car:'Paseo', sailboat:'Velero', mountain:'Montaña', tent:'Camping', sunset:'Atardecer'}
+  Detalles: {heart:'Cariño', gift:'Regalo', 'flower-2':'Flores', gem:'Joyería', 'shopping-bag':'Compras', shirt:'Ropa', 'book-open':'Libro', sparkles:'Sorpresa', watch:'Reloj', headphones:'Auriculares', palette:'Pintura', candy:'Dulces'},
+  Comida: {utensils:'Cubiertos', salad:'Ensalada', soup:'Sopa', sandwich:'Sándwich', pizza:'Pizza', sushi:'Sushi', croissant:'Desayuno', coffee:'Café', cookie:'Chocolate', 'ice-cream-bowl':'Postre', 'cup-soda':'Bebida', 'cake-slice':'Pastel'},
+  Citas: {clapperboard:'Cine', 'utensils-crossed':'Restaurante', bath:'Spa', wine:'Brindis', music:'Concierto', ticket:'Entradas', camera:'Fotos', 'gamepad-2':'Juegos', theater:'Teatro', popcorn:'Palomitas', bike:'Bicicleta', 'chef-hat':'Cocinar'},
+  Viajes: {palmtree:'Playa', hotel:'Hotel', plane:'Avión', car:'Paseo', sailboat:'Velero', mountain:'Montaña', tent:'Camping', sunset:'Atardecer', luggage:'Equipaje', 'train-front':'Tren', sunrise:'Amanecer', 'map-pin':'Destino'}
 };
 export const rewardIconKeys = new Set(Object.values(REWARD_ICONS).flatMap(group => Object.keys(group)));
 
