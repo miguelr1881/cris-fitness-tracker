@@ -44,18 +44,23 @@ localizeDocument();
   }
   let updateRegistration = null;
   let updateCheck = null;
+  function hasWaitingUpdate() {
+    const controller = navigator.serviceWorker.controller;
+    const waiting = updateRegistration?.waiting;
+    return controller && waiting && waiting !== controller;
+  }
   function checkUpdate() {
     if (!updateRegistration || navigator.onLine === false || updateCheck) return updateCheck;
     updateCheck = updateRegistration.update().catch(() => {}).finally(() => {
       updateCheck = null;
-      if (!applyingUpdate && (updateRegistration.waiting || reloadReady)) showUpdate();
+      if (!applyingUpdate && (hasWaitingUpdate() || reloadReady)) showUpdate();
     });
     return updateCheck;
   }
   function watchUpdates(registration) {
     updateRegistration = registration;
     let controlled = initiallyControlled;
-    const offer = () => { if (navigator.serviceWorker.controller && registration.waiting) showUpdate(); };
+    const offer = () => { if (hasWaitingUpdate()) showUpdate(); };
     const watchInstalling = () => {
       const worker = registration.installing;
       worker?.addEventListener('statechange', () => { if (worker.state === 'installed') offer(); });
@@ -74,7 +79,7 @@ localizeDocument();
     });
     addEventListener('online', checkUpdate);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkUpdate(); });
-    void checkUpdate();
+    if (initiallyControlled) void checkUpdate();
   }
   function gate(content, kind) {
     entry.innerHTML = t`<div class="entry-content">${content}</div>`;

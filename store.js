@@ -1,6 +1,6 @@
 import { DEFAULT_REWARDS, METRICS, migrateRewardCopy, migrateRewardGoal, migrateRewardOrder, rewardIconKeys } from './rewards.js';
 
-export const VERSION = '0.15.1';
+export const VERSION = '0.15.2';
 export const STORAGE_KEY = 'cristina.diary.preview.v1';
 export const TYPES = {
   barre: { label: 'Barré', icon: 'sparkles', color: 'lilac' },
@@ -213,8 +213,14 @@ export function validateStore(data) {
   if (!data.seasons) data.rewards = migrateRewardOrder(data.rewards.map(migrateRewardCopy).map(migrateRewardGoal));
   data.rewardAwards = data.rewardAwards.map(migrateRewardCopy);
   if ([...data.rewards, ...data.rewardAwards].some(reward => reward.metric !== undefined && !Object.hasOwn(METRICS, reward.metric))) throw new Error('La meta de recompensa no es válida.');
-  const validReward = reward => reward && validText(reward.id, 100) && reward.id && (reward.kind === undefined || reward.kind === 'welcome') && validText(reward.name, 150) && reward.name.trim() && validText(reward.description, 320) && Number.isInteger(reward.days) && reward.days > 0 && reward.days <= (reward.metric === 'swim' ? 1000000 : 10000) && rewardIconKeys.has(reward.icon);
-  if (data.rewards.some(reward => !validReward(reward)) || new Set(data.rewards.map(reward => reward.id)).size !== data.rewards.length || data.rewardAwards.some(award => !validReward(award) || !validDate(award.earnedAt) || typeof award.seen !== 'boolean' || typeof award.redeemed !== 'boolean') || new Set(data.rewardAwards.map(award => award.id)).size !== data.rewardAwards.length) throw new Error('Hay una recompensa no válida en el respaldo.');
+  const validTotal = (metric, value) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER && (metric === 'swim' || Number.isInteger(value));
+  const validReward = (reward, awarded = false) => {
+    if (!reward || !validText(reward.id, 100) || !reward.id || (reward.kind !== undefined && reward.kind !== 'welcome') || !validText(reward.name, 150) || !reward.name.trim() || !validText(reward.description, 320) || !rewardIconKeys.has(reward.icon)) return false;
+    if (reward.increment !== undefined && (!awarded || !data.seasons || !validTotal(reward.metric, reward.days) || reward.days < reward.increment)) return false;
+    const goal = reward.increment ?? reward.days;
+    return Number.isInteger(goal) && goal > 0 && goal <= (reward.metric === 'swim' ? 1000000 : 10000);
+  };
+  if (data.rewards.some(reward => !validReward(reward)) || new Set(data.rewards.map(reward => reward.id)).size !== data.rewards.length || data.rewardAwards.some(award => !validReward(award, true) || !validDate(award.earnedAt) || typeof award.seen !== 'boolean' || typeof award.redeemed !== 'boolean') || new Set(data.rewardAwards.map(award => award.id)).size !== data.rewardAwards.length) throw new Error('Hay una recompensa no válida en el respaldo.');
   if (data.seasons !== undefined) {
     const invalid = () => { throw new Error('Las temporadas no son válidas.'); };
     const {name, past, future} = data.seasons || {};
@@ -223,8 +229,8 @@ export function validateStore(data) {
     const ids = new Set(data.rewards.map(item => item.id));
     let end = '';
     for (const season of past) {
-      if (!season || !validText(season.name, 60) || !validDate(season.end) || season.end <= end || !Array.isArray(season.ids) || !season.ids.length || season.ids.length > 100) invalid();
-      if (season.totals !== undefined && (!season.totals || Object.keys(METRICS).some(metric => !Number.isSafeInteger(season.totals[metric]) || season.totals[metric] < 0))) invalid();
+      if (!season || !validText(season.name, 60) || !validDate(season.end) || season.end < end || !Array.isArray(season.ids) || !season.ids.length || season.ids.length > 100) invalid();
+      if (season.totals !== undefined && (!season.totals || Object.keys(METRICS).some(metric => !validTotal(metric,season.totals[metric])))) invalid();
       end = season.end;
       for (const id of season.ids) {
         if (!awarded.has(id) || ids.has(id)) invalid();

@@ -10,7 +10,7 @@ const main = document.querySelector('#main');
 const sheet = document.querySelector('#sheet');
 const sheetBody = document.querySelector('#sheet-body');
 let number = new Intl.NumberFormat(locale());
-const today = dateKey();
+let today = dateKey();
 let data;
 let cloud = null;
 let blocked = false;
@@ -90,6 +90,13 @@ function commit(next) {
     toast(error instanceof DOMException ? t('No se pudo guardar. Conserva un respaldo antes de cerrar.') : error.message);
     return false;
   }
+}
+
+function clearUndo() {
+  if (!undoAction) return;
+  clearTimeout(toastTimeout);
+  undoAction = null;
+  document.querySelector('#toast').hidden = true;
 }
 
 function toast(message, undo = null) {
@@ -267,12 +274,17 @@ function editChallenge() {
     </div><footer class="sheet-footer"><button type="submit" class="primary-button">${icon('check')}Guardar desde hoy</button></footer></form>`, '', t('Reto diario'));
 }
 
-function refreshChallengeDay() {
-  const panel = main.querySelector('.challenge');
-  if (panel && panel.dataset.day !== dateKey()) {
-    challengeWeek = null;
-    render();
-  }
+function refreshDay() {
+  const current = dateKey();
+  if (current === today) return;
+  if (selectedDate === today) selectedDate = current;
+  if (calendarAnchor === today) calendarAnchor = current;
+  if (progressAnchor === today) progressAnchor = current;
+  today = current;
+  challengeWeek = null;
+  const draftDate = sheetBody.querySelector('#activity-form [name=date]');
+  if (draftDate) draftDate.max = current;
+  if (!showingWorkout && view !== 'routines') render();
 }
 
 function progressView() {
@@ -855,7 +867,7 @@ document.addEventListener('click', async event => {
   if (action === 'challenge-edit') return editChallenge();
   if (action === 'challenge-toggle') {
     const date = dateKey();
-    if (button.closest('.challenge').dataset.day !== date) return refreshChallengeDay();
+    if (button.closest('.challenge').dataset.day !== date) return refreshDay();
     const key = button.dataset.goal;
     if (commit(updateChallenge(data, date, key))) {
       challengeWeek = null;
@@ -1065,6 +1077,7 @@ addEventListener('storage', event => {
       toast(t('El diario cambió en otra pestaña. Tu borrador sigue aquí; conserva tus notas antes de cerrar.'));
       return;
     }
+    clearUndo();
     data = incoming;
     if (sheet.open) { toast(t('El diario cambió en otra pestaña. Cierra y vuelve a abrir antes de editar.')); closeSheet(true); }
     render();
@@ -1074,11 +1087,11 @@ addEventListener('beforeunload', event => { if (sheetDirty || (sheet.open && doc
 function scheduleDayChange() {
   const midnight = new Date();
   midnight.setHours(24, 0, 0, 0);
-  setTimeout(() => { refreshChallengeDay(); scheduleDayChange(); }, Math.max(100, midnight.getTime() - Date.now()));
+  setTimeout(() => { refreshDay(); scheduleDayChange(); }, Math.max(100, midnight.getTime() - Date.now()));
 }
 scheduleDayChange();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateTimer(); refreshChallengeDay(); } });
-addEventListener('pageshow', refreshChallengeDay);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateTimer(); refreshDay(); } });
+addEventListener('pageshow', refreshDay);
 setInterval(updateTimer, 200);
 function stopWorkoutTimer() {
   stopSound(); timer.running = false; timer.remaining = timer.duration; timer.elapsed = 0; timer.finished = false; persistTimer();
@@ -1105,7 +1118,7 @@ function returnToRewards(manage) {
 const rewardsUI = createRewards({ getData: () => data, commit, escape, icon, icons, openSheet, returnToRewards, render, toast, download });
 cloud = createCloud({ getData: () => data, escape, icon, icons, openSheet, closeSheet, toast, download, goDiary: () => navigate('diary'),
   canSwitch: () => !sheet.open && !data.activeWorkout && !timer.running && !blocked,
-  apply: incoming => { data = incoming; showingWorkout = false; pendingExternalData = null; stopWorkoutTimer(); render(); },
+  apply: incoming => { clearUndo(); data = incoming; showingWorkout = false; pendingExternalData = null; stopWorkoutTimer(); render(); },
 });
 if (!data.activeWorkout) stopWorkoutTimer();
 globalThis.criLaunch?.updates(() => !blocked && !sheet.open && !sheetDirty && !document.querySelector('dialog[open]') && !data.activeWorkout && !timer.running && !cloud?.loading && !pendingExternalData && !undoAction && !globalThis.criLaunch?.locked);

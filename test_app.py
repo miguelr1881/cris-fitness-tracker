@@ -212,6 +212,24 @@ class DiaryTests(unittest.TestCase):
             page.locator('#sheet [data-action="close-sheet"]').click()
             self.assertEqual(self.stored(), before)
 
+    def test_diary_midnight_keeps_draft_and_refreshes_today(self):
+        page = self.page
+        page.clock.install(time=page.evaluate('new Date(2026,11,31,23,59,30).toISOString()'))
+        page.reload()
+        page.locator('#launch-screen').wait_for(state='hidden')
+        page.locator('.quick-action[data-type="flex"]').click()
+        date = page.locator('#activity-form [name=date]')
+        notes = page.locator('#activity-form [name=notes]')
+        notes.fill('Antes de medianoche')
+        page.clock.fast_forward(40000)
+        self.assertEqual(date.input_value(), '2026-12-31')
+        self.assertEqual(notes.input_value(), 'Antes de medianoche')
+        self.assertEqual(date.get_attribute('max'), '2027-01-01')
+        page.locator('#sheet [data-action=close-sheet]').click()
+        page.get_by_role('button', name='Salir sin guardar', exact=True).click()
+        page.locator('.quick-action[data-type="flex"]').click()
+        self.assertEqual(date.input_value(), '2027-01-01')
+
     def test_daily_challenge_midnight_history_and_targets(self):
         page = self.page
         page.clock.install(time=page.evaluate('new Date(2026,11,21,23,59,30).toISOString()'))
@@ -719,6 +737,25 @@ class DiaryTests(unittest.TestCase):
         self.page.locator('[data-action="resume-workout"]').click()
         self.page.get_by_role('button', name='Abrir temporizador', exact=True).click()
         self.assertEqual(self.page.locator('#timer-display').inner_text(), elapsed)
+
+    def test_external_restore_cancels_stale_undo(self):
+        other = self.context.new_page()
+        other.goto(URL)
+        other.wait_for_selector('.calendar-day')
+        original = next(item for item in self.stored()['activities'] if item['id'] == 'demo-0')
+        original['calories'] = 888
+        row = self.page.locator('.activity-list [data-id="demo-0"]')
+        row.click()
+        self.page.get_by_role('button', name='Eliminar actividad', exact=True).click()
+        self.assertTrue(self.page.locator('[data-action=undo]').is_visible())
+        other.evaluate('''async item => {
+            const model = await import('./store.js');
+            model.saveStore(model.upsertActivity(model.loadStore(),item));
+        }''', original)
+        row.wait_for()
+        self.assertFalse(self.page.locator('[data-action=undo]').is_visible())
+        self.assertIn(original, self.stored()['activities'])
+        other.close()
 
     def test_external_change_preserves_unsaved_draft(self):
         self.page.locator('.activity-list .activity-row').first.click()
@@ -1288,7 +1325,13 @@ class DiaryTests(unittest.TestCase):
         self.assertEqual(self.stored(), expected)
 
     def test_season_swim_baseline(self):
-        result = self.page.evaluate('''async () => {
+        for meters, date in [(27000, '2026-10-02'), (27000, '2026-10-01'), (999000, '2026-10-02'), (27000.5, '2026-10-02')]:
+            with self.subTest(meters=meters, date=date):
+                self.check_swim_seasons(meters, date)
+
+    def check_swim_seasons(self, meters, date):
+        expected = [meters, meters+2500, 1, meters+2500, 2500, meters+5000]
+        self.assertEqual(expected, self.page.evaluate('''async ([meters,date]) => {
             const logic = await import('./rewards.js');
             const model = await import('./store.js');
             const data = logic.prepareSeasons(model.validateStore(model.emptyStore()));
@@ -1296,17 +1339,16 @@ class DiaryTests(unittest.TestCase):
             const second = data.seasons.future[0];
             second.rewards = [second.rewards[1]];
             data.seasons.future.push(logic.copySeason(second.rewards));
-            const swim = {...model.makeDemo().activities[0],type:'swim',meters:27000,date:'2026-10-01'};
+            const swim = {...model.makeDemo().activities[0],type:'swim',meters,date:'2026-10-01'};
             data.activities = [swim];
             const next = model.validateStore(logic.unlockRewards(data,swim.date));
             const progress = logic.rewardProgress(next,swim.date);
-            next.activities.push({...swim,id:'more',meters:2500,date:'2026-10-02'});
-            const third = model.validateStore(logic.unlockRewards(next,'2026-10-02'));
+            next.activities.push({...swim,id:'more',meters:2500,date});
+            const third = model.validateStore(logic.unlockRewards(next,date));
             const copy = logic.copySeason(third.rewardAwards.slice(-1));
             return [progress.count,progress.next.days,next.rewardAwards.length,third.rewardAwards.at(-1).days,
-                copy.rewards[0].days,logic.rewardProgress(third,'2026-10-02').next.days];
-        }''')
-        self.assertEqual(result, [27000,29500,1,29500,2500,32000])
+                copy.rewards[0].days,logic.rewardProgress(third,date).next.days];
+        }''', [meters, date]))
 
     def test_season_final_and_next_reward(self):
         result = self.page.evaluate('''async () => {
