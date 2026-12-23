@@ -774,23 +774,12 @@ function bindAdaptiveNavigation() {
   let travel = 0;
   let frame = 0;
   let pressing = false;
-  let expandTimer = 0;
   const reset = () => {
-    clearTimeout(expandTimer);
-    expandTimer = 0;
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
     bar.classList.remove('nav-compact');
     previous = position();
     travel = 0;
-  };
-  const afterNavigation = () => {
-    if (!bar.classList.contains('nav-compact') || reduced.matches) return reset();
-    previous = position();
-    travel = 0;
-    clearTimeout(expandTimer);
-    expandTimer = setTimeout(() => {
-      expandTimer = 0;
-      if (!pressing && position() <= 24) reset();
-    }, 165);
   };
   const update = () => {
     frame = 0;
@@ -806,9 +795,9 @@ function bindAdaptiveNavigation() {
     if (!mobile.matches || reduced.matches || sheet.open || document.querySelector('dialog[open]') || document.activeElement?.matches('input,textarea,select') || bar.querySelector(':focus-visible')) { reset(); return; }
     const delta = current - previous;
     previous = current;
-    if (pressing || (expandTimer && current <= 24)) { travel = 0; return; }
+    if (pressing) { travel = 0; return; }
     if (current <= 24) { reset(); return; }
-    if (!delta) return;
+    if (Math.abs(delta) < 1) return;
     travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
     if (travel > 28 && current > 96) { bar.classList.add('nav-compact'); travel = 0; }
     else if (travel < -14) { bar.classList.remove('nav-compact'); travel = 0; }
@@ -832,13 +821,13 @@ function bindAdaptiveNavigation() {
   const release = () => {
     if (!pressing) return;
     pressing = false;
-    if (!expandTimer && position() <= 24 && bar.classList.contains('nav-compact')) afterNavigation();
+    if (position() <= 24 && bar.classList.contains('nav-compact')) reset();
   };
   addEventListener('pointerup', release);
   addEventListener('pointercancel', release);
   bar.addEventListener('focusin', event => { if (event.target.matches(':focus-visible')) reset(); });
   new MutationObserver(() => { if (sheet.open) reset(); }).observe(sheet, {attributes:true, attributeFilter:['open']});
-  return afterNavigation;
+  return reset;
 }
 
 const settleNavigation = bindAdaptiveNavigation();

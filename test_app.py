@@ -183,7 +183,8 @@ class DiaryTests(unittest.TestCase):
         page.locator('[data-nav="progress"]').click()
         self.assertTrue(page.locator('.navigation').evaluate('''nav => {
             const lens = getComputedStyle(nav, '::before');
-            return Math.abs(parseFloat(lens.width) - nav.querySelector('.active').getBoundingClientRect().width) < 1;
+            const active = nav.querySelector('.active').getBoundingClientRect();
+            return Math.abs(parseFloat(lens.width) - active.width) < 1 && Math.abs(nav.getBoundingClientRect().left + parseFloat(lens.left) - active.left) < 1;
         }'''))
         page.locator('.mobile-settings').click()
         toggle.check()
@@ -861,10 +862,67 @@ class DiaryTests(unittest.TestCase):
             self.assertNotIn('view-enter', animations, selector)
             self.assertNotIn('bar-reveal', animations, selector)
 
+    def test_navigation_frames(self):
+        self.page.emulate_media(reduced_motion='no-preference')
+        self.page.set_viewport_size({'width':440, 'height':740})
+        self.page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        self.page.evaluate("scrollTo({top:400,behavior:'instant'})")
+        bar = self.page.locator('.sidebar')
+        self.page.wait_for_selector('.nav-compact', timeout=3000)
+        bar.evaluate('element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished))')
+        frames = bar.evaluate('''async element => {
+            const nav = element.querySelector('.navigation');
+            const target = nav.querySelector('.nav-button:not([hidden]):last-of-type');
+            const samples = [];
+            function measure(time) {
+                const lens = getComputedStyle(nav,'::before');
+                const bounds = nav.getBoundingClientRect();
+                const button = target.getBoundingClientRect();
+                const offset = lens.transform === 'none' ? 0 : new DOMMatrix(lens.transform).m41;
+                const width = parseFloat(lens.width);
+                const center = bounds.left + parseFloat(lens.left) + offset + width/2;
+                const goal = button.left + button.width/2;
+                const previous = samples.at(-1);
+                const velocity = previous ? (center-previous.center)/Math.max(1,time-previous.time) : 0;
+                samples.push({time,center,goal,width,bar:bounds.width,error:goal-center,velocity});
+            }
+            const start = await new Promise(requestAnimationFrame);
+            measure(start);
+            target.click();
+            do { measure(await new Promise(requestAnimationFrame)); } while (samples.at(-1).time-start < 600);
+            return samples;
+        }''')
+        moving = [frame for frame in frames if frame['bar'] > frames[0]['bar'] + 1]
+        self.assertTrue(moving)
+        self.assertLess(abs(frames[-1]['error']), 1)
+        self.assertGreater(moving[0]['error'], frames[0]['error'] * .5, frames[-5:])
+        self.assertTrue(all(frame['velocity'] >= -.05 for frame in frames), frames[-5:])
+        self.assertTrue(all(abs(frame['error']) < 1 for frame in frames if frame['time']-frames[0]['time'] > 320), frames[-5:])
+        self.assertTrue(all(abs(frame['width'] * 4 + 24 - frame['bar']) < 1 for frame in frames))
+        reversal = bar.evaluate('''async element => {
+            const nav = element.querySelector('.navigation');
+            const left = () => parseFloat(getComputedStyle(nav,'::before').left);
+            const start = left();
+            nav.querySelector('[data-nav=diary]').click();
+            let middle = left();
+            for (let frame = 0; frame < 12 && middle >= start - 20; frame++) {
+                await new Promise(requestAnimationFrame);
+                middle = left();
+            }
+            nav.querySelector('[data-nav=challenge]').click();
+            const resumed = left();
+            await Promise.all(nav.getAnimations({subtree:true}).map(animation => animation.finished));
+            return [start,middle,resumed,left()];
+        }''')
+        start, middle, resumed, end = reversal
+        self.assertTrue(6 < middle < start, reversal)
+        self.assertAlmostEqual(middle, resumed, delta=1)
+        self.assertAlmostEqual(start, end, delta=1)
+
     def test_navigation_scroll_compacts_and_restores(self):
         before = self.stored()
         self.page.emulate_media(reduced_motion='no-preference')
-        for width in [320, 402, 440]:
+        for width in [320, 375, 390, 402, 440]:
             self.page.set_viewport_size({'width':width, 'height':740})
             self.page.evaluate("scrollTo({top:0,behavior:'instant'})")
             self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
@@ -923,6 +981,12 @@ class DiaryTests(unittest.TestCase):
         bar = self.page.locator('.sidebar')
         bar.evaluate('element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished))')
         compact_width = bar.bounding_box()['width']
+        bar.dispatch_event('pointerdown')
+        self.page.evaluate("scrollTo({top:0,behavior:'instant'})")
+        self.page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        self.assertAlmostEqual(bar.bounding_box()['width'], compact_width, delta=1)
+        bar.dispatch_event('pointercancel')
+        self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
         for destination in ['challenge', 'routines']:
             width, active, retained = bar.evaluate('''async (element, destination) => {
                 const icons = [...element.querySelectorAll('.nav-button svg')];
@@ -930,14 +994,12 @@ class DiaryTests(unittest.TestCase):
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 return [element.getBoundingClientRect().width, element.querySelector('.active').dataset.nav, icons.filter(icon => icon.isConnected).length];
             }''', destination)
-            self.assertAlmostEqual(width, compact_width, delta=1)
+            self.assertGreaterEqual(width, compact_width-1)
+            self.assertLessEqual(width, expanded['width']+1)
             self.assertEqual(active, destination)
             self.assertEqual(retained, 4)
-        bar.dispatch_event('pointerdown')
-        self.page.wait_for_timeout(400)
-        self.assertAlmostEqual(bar.bounding_box()['width'], compact_width, delta=1)
-        bar.dispatch_event('pointercancel')
-        self.page.wait_for_function("!document.querySelector('.sidebar').classList.contains('nav-compact')")
+        bar.evaluate('element => Promise.all(element.getAnimations({subtree:true}).map(animation => animation.finished))')
+        self.assertAlmostEqual(bar.bounding_box()['width'], expanded['width'], delta=1)
         self.assertEqual(self.page.locator('[data-nav="routines"]').get_attribute('aria-current'), 'page')
         self.page.locator('[data-nav="diary"]').click()
         self.page.emulate_media(reduced_motion='reduce')
@@ -958,9 +1020,8 @@ class DiaryTests(unittest.TestCase):
                         const lens = getComputedStyle(element, '::before');
                         const active = element.querySelector('.active').getBoundingClientRect();
                         const rect = element.getBoundingClientRect();
-                        const offset = new DOMMatrix(lens.transform).m41;
                         return {index: getComputedStyle(element).getPropertyValue('--nav-index').trim(),
-                            x: rect.x + parseFloat(lens.left) + offset, width: parseFloat(lens.width),
+                            x: rect.x + parseFloat(lens.left), width: parseFloat(lens.width),
                             activeX: active.x, activeWidth: active.width, bottom: rect.bottom,
                             transition: lens.transitionDuration};
                     }''')
@@ -986,7 +1047,8 @@ class DiaryTests(unittest.TestCase):
         self.page.get_by_role('button', name='Salir sin guardar', exact=True).click()
         self.assertEqual(self.page.locator('.sidebar').evaluate(glass), 'none')
         self.page.emulate_media(contrast='no-preference', reduced_motion='no-preference')
-        self.assertEqual(self.page.locator('.navigation').evaluate("element => getComputedStyle(element,'::before').transitionDuration"), '0.34s')
+        self.assertEqual(self.page.locator('.navigation').evaluate("element => getComputedStyle(element,'::before').transitionDuration"), '0.25s')
+        self.assertEqual(self.page.locator('.navigation').evaluate("element => getComputedStyle(element,'::before').transitionProperty"), 'left')
         self.page.locator('[data-nav="routines"]').click()
         self.page.locator('[data-nav="progress"]').click()
         self.page.locator('[data-nav="diary"]').click()
