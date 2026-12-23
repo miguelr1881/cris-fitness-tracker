@@ -1139,7 +1139,7 @@ class DiaryTests(unittest.TestCase):
         self.assertEqual(self.page.locator('.reward-admin button:disabled').count(), 5)
         self.assertEqual(len(active['rewards']), 20)
         self.assertEqual(active['rewards'][5]['name'], before['rewards'][5]['name'])
-        self.assertEqual([len(item['rewards']) for item in active['seasons']['future']], [19]*4)
+        self.assertEqual([len(item['rewards']) for item in active['seasons']['future']], [19])
         for season in active['seasons']['future']:
             self.assertFalse(any(item.get('kind') == 'welcome' for item in season['rewards']))
             self.assertEqual([item['name'] for item in season['rewards']], [item['name'] for item in active['rewards'][1:]])
@@ -1182,11 +1182,69 @@ class DiaryTests(unittest.TestCase):
         self.assertEqual(self.page.locator('#sheet').bounding_box(), frame)
         self.assertEqual(self.page.locator('[name=source]').input_value(), '1')
         self.page.locator('#season-copy-form [type=submit]').click()
-        self.assertEqual(self.page.locator('#season-choice').input_value(), '5')
+        self.assertEqual(self.page.locator('#season-choice').input_value(), '2')
         self.assertEqual(self.stored()['seasons']['future'][-1]['rewards'][2]['name'], 'Una copia')
         self.page.locator('[data-action=season-options]').click()
         self.page.locator('[data-action=season-delete]').click()
         self.assertEqual(self.stored(), edited)
+
+    def test_keep_custom_seasons(self):
+        self.page.evaluate('''async () => {
+            const logic = await import('./rewards.js');
+            const model = await import('./store.js');
+            const state = logic.prepareSeasons(model.validateStore(model.emptyStore()));
+            state.rewards[1].name = 'Solo T1';
+            state.rewards[3].days = 3456;
+            state.rewardAwards = [{...state.rewards[1],earnedAt:'2026-09-24',seen:true,redeemed:true}];
+            const future = state.seasons.future;
+            future[0].rewards[0].name = 'Solo T2';
+            while (future.length < 4) future.push(logic.copySeason(future[0].rewards));
+            model.saveStore(state);
+        }''')
+        self.page.reload()
+        self.page.locator('#launch-screen').wait_for(state='hidden')
+        expected = self.stored()
+        self.page.locator('.mobile-settings').click()
+        self.page.locator('[data-action=manage-rewards]').click()
+        self.page.locator('[name=pin]').fill('1318')
+        self.page.locator('#reward-pin-form button').click()
+        self.page.locator('[data-action=season-options]').click()
+        self.accept_dialogs = False
+        self.page.locator('[data-action=season-trim]').click()
+        self.assertEqual(self.stored(), expected)
+        self.accept_dialogs = True
+        self.page.locator('[data-action=season-trim]').click()
+        del expected['seasons']['future'][1:]
+        self.assertEqual(self.stored(), expected)
+        self.assertIn('155', self.page.locator('.reward-admin button').first.inner_text())
+        self.page.locator('#season-choice').select_option('0')
+        self.page.locator('[data-action=season-copy]').click()
+        self.assertEqual(self.page.locator('[name=source]').input_value(), '1')
+        row = self.page.locator('#season-copy-form .earned-reward').first.inner_text()
+        self.assertIn('Solo T2', row)
+        self.assertIn('305', row)
+        self.assertEqual(self.stored(), expected)
+
+    def test_season_swim_baseline(self):
+        result = self.page.evaluate('''async () => {
+            const logic = await import('./rewards.js');
+            const model = await import('./store.js');
+            const data = logic.prepareSeasons(model.validateStore(model.emptyStore()));
+            data.rewards = [{...data.rewards.at(-1),metric:'swim',days:23000}];
+            const second = data.seasons.future[0];
+            second.rewards = [second.rewards[1]];
+            data.seasons.future.push(logic.copySeason(second.rewards));
+            const swim = {...model.makeDemo().activities[0],type:'swim',meters:27000,date:'2026-10-01'};
+            data.activities = [swim];
+            const next = model.validateStore(logic.unlockRewards(data,swim.date));
+            const progress = logic.rewardProgress(next,swim.date);
+            next.activities.push({...swim,id:'more',meters:2500,date:'2026-10-02'});
+            const third = model.validateStore(logic.unlockRewards(next,'2026-10-02'));
+            const copy = logic.copySeason(third.rewardAwards.slice(-1));
+            return [progress.count,progress.next.days,next.rewardAwards.length,third.rewardAwards.at(-1).days,
+                copy.rewards[0].days,logic.rewardProgress(third,'2026-10-02').next.days];
+        }''')
+        self.assertEqual(result, [27000,29500,1,29500,2500,32000])
 
     def test_season_final_and_next_reward(self):
         result = self.page.evaluate('''async () => {
@@ -1208,7 +1266,7 @@ class DiaryTests(unittest.TestCase):
             return [blocked.rewardAwards.length,progress.count,logic.rewardProgress(restored,'2026-10-03').count,
                 restored.activities.length,restored.rewardAwards.length,restored.seasons.past.length,restored.seasons.future.length];
         }''')
-        self.assertEqual(result, [0,0,1,3,2,1,3])
+        self.assertEqual(result, [0,2,3,3,2,1,0])
         self.page.reload()
         self.page.locator('#launch-screen').wait_for(state='hidden')
         self.page.locator('[data-action=rewards]:visible').first.click()
@@ -1661,7 +1719,7 @@ class DiaryTests(unittest.TestCase):
             other.locator('#season-choice').select_option('1')
             other.locator('[data-action=season-copy]').click()
             other.locator('#season-copy-form [type=submit]').click()
-            self.assertEqual(other.locator('#season-choice').input_value(), '5')
+            self.assertEqual(other.locator('#season-choice').input_value(), '2')
             other.locator('[data-action=season-options]').click()
             other.locator('[name=seasonName]').fill('Prueba sin conexión')
             other.locator('#season-form [type=submit]').click()
@@ -1688,7 +1746,7 @@ class DiaryTests(unittest.TestCase):
             self.assertEqual(list(database['row']['payload']['challenge']['days'].values()), [['reading','water']])
             self.assertEqual(database['row']['payload'], pending_copy['payload'])
             future = database['row']['payload']['seasons']['future']
-            self.assertEqual(len(future), 5)
+            self.assertEqual(len(future), 2)
             self.assertEqual(future[-1]['name'], 'Prueba sin conexión')
             gift = future[-1]['rewards'][0]
             self.assertEqual((gift['name'],gift['icon'],gift['days']), ('Regalo de prueba','sushi',7))

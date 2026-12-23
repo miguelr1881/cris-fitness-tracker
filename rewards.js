@@ -85,8 +85,8 @@ const seasonGoals = [
 ];
 
 export function copySeason(rewards) {
-  return { name:'', rewards:rewards.filter(item => item.kind !== 'welcome').map(({name, description, days, metric, icon}) => ({
-    id:crypto.randomUUID(), name, description, days, metric:metric ?? 'days', icon
+  return { name:'', rewards:rewards.filter(item => item.kind !== 'welcome').map(({name, description, days, increment, metric, icon}) => ({
+    id:crypto.randomUUID(), name, description, days:increment ?? days, metric:metric ?? 'days', icon
   })) };
 }
 
@@ -116,38 +116,61 @@ export function prepareSeasons(data) {
   Object.assign(template[1], {metric:'swim',days:2500});
   Object.assign(template[2], {metric:'barre',days:12});
   Object.assign(template[3], {metric:'days',days:32});
-  next.seasons = {name:'', past:[], future:Array.from({length:4}, () => copySeason(template))};
+  next.seasons = {name:'', past:[], future:[copySeason(template)]};
   return next;
 }
 
-export function seasonData(data) {
-  const end = data.seasons?.past.at(-1)?.end;
-  return end ? { activities:data.activities.filter(item => item.date > end) } : data;
+function totalsAt(data, date) {
+  return Object.fromEntries(Object.keys(METRICS).map(metric => [metric,rewardCount(data,{metric},date)]));
+}
+
+export function seasonBase(data, index, today) {
+  const last = data.seasons?.past.at(-1);
+  const base = {...(last?.totals ?? (last ? totalsAt(data,last.end) : {}))};
+  if (!index) return base;
+  const totals = totalsAt(data,today);
+  for (let position = 0; position < index; position++) {
+    const list = position ? data.seasons.future[position-1].rewards : data.rewards;
+    const targets = {...base};
+    for (const {metric = 'days',days} of list) targets[metric] = Math.max(targets[metric] || 0,(base[metric] || 0)+days);
+    const duration = Math.max(0,...Object.keys(totals).map(metric => totals[metric] ? ((targets[metric] || 0)-(position ? base[metric] : totals[metric]))/totals[metric] : 0));
+    for (const [metric,count] of Object.entries(totals)) {
+      base[metric] = Math.max(targets[metric] || 0,(position ? base[metric] : count)+Math.round(count*duration));
+    }
+  }
+  return base;
+}
+
+export function cumulativeGoal(item, base) {
+  return {...item, days:item.days+(base[item.metric || 'days'] || 0)};
 }
 
 export function rewardProgress(data, today) {
   const earned = new Set(data.rewardAwards.map(award => award.id));
-  const pending = data.rewards.filter(reward => !earned.has(reward.id));
-  const current = seasonData(data);
+  const base = seasonBase(data,0,today);
+  const pending = data.rewards.filter(reward => !earned.has(reward.id)).map(item => cumulativeGoal(item,base));
+  const current = data;
   return { done:data.rewards.length - pending.length, count: pending.length ? rewardCount(current, pending[0], today) : 0, next: pending[0] || null, following: pending[1] || null, followingCount: pending[1] ? rewardCount(current, pending[1], today) : 0, hidden: Math.max(0, pending.length - 2) };
 }
 
 export function unlockRewards(data, today) {
   const next = structuredClone(data);
   const earned = new Set(next.rewardAwards.map(award => award.id));
-  const current = seasonData(next);
+  const base = seasonBase(next,0,today);
   const final = next.seasons && next.rewards.at(-1);
   for (const reward of next.rewards) {
     if (reward === final && next.rewards.some(item => item !== final && !earned.has(item.id))) break;
-    if (!earned.has(reward.id) && rewardCount(current, reward, today) >= reward.days) {
-      next.rewardAwards.push({ ...reward, earnedAt: today, seen: false, redeemed: false });
+    const target = cumulativeGoal(reward,base);
+    if (!earned.has(reward.id) && rewardCount(next, reward, today) >= target.days) {
+      if (target.days !== reward.days) target.increment = reward.days;
+      next.rewardAwards.push({ ...target, earnedAt: today, seen: false, redeemed: false });
       earned.add(reward.id);
     }
   }
   if (final && earned.has(final.id) && next.seasons.future.length) {
     const {name, past, future} = next.seasons;
     const end = next.rewardAwards.find(item => item.id === final.id).earnedAt;
-    past.push({name, end, ids:next.rewards.map(item => item.id)});
+    past.push({name, end, totals:totalsAt(next,end), ids:next.rewards.map(item => item.id)});
     const following = future.shift();
     next.seasons.name = following.name;
     next.rewards = following.rewards;

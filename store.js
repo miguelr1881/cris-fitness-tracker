@@ -1,6 +1,6 @@
 import { DEFAULT_REWARDS, METRICS, migrateRewardCopy, migrateRewardGoal, migrateRewardOrder, rewardIconKeys } from './rewards.js';
 
-export const VERSION = '0.14.1';
+export const VERSION = '0.15.0';
 export const STORAGE_KEY = 'cristina.diary.preview.v1';
 export const TYPES = {
   barre: { label: 'Barré', icon: 'sparkles', color: 'lilac' },
@@ -224,6 +224,7 @@ export function validateStore(data) {
     let end = '';
     for (const season of past) {
       if (!season || !validText(season.name, 60) || !validDate(season.end) || season.end <= end || !Array.isArray(season.ids) || !season.ids.length || season.ids.length > 100) invalid();
+      if (season.totals !== undefined && (!season.totals || Object.keys(METRICS).some(metric => !Number.isSafeInteger(season.totals[metric]) || season.totals[metric] < 0))) invalid();
       end = season.end;
       for (const id of season.ids) {
         if (!awarded.has(id) || ids.has(id)) invalid();

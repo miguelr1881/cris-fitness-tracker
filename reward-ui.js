@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { dateKey } from './store.js';
-import { DEFAULT_REWARDS, METRICS, REWARD_ICONS, copySeason, prepareSeasons, rewardCount, rewardGoal, rewardProgress, seasonData, unlockRewards } from './rewards.js';
+import { DEFAULT_REWARDS, METRICS, REWARD_ICONS, copySeason, prepareSeasons, rewardCount, rewardGoal, rewardProgress, seasonBase, cumulativeGoal, unlockRewards } from './rewards.js';
 
 export function createRewards(api) {
   const { getData, commit, escape, icon, openSheet, returnToRewards, render, toast, download } = api;
@@ -22,9 +22,8 @@ export function createRewards(api) {
     const upcoming = future[0]?.rewards[0];
     return t`<section class="season-summary"><div><strong>${seasonTitle(data.seasons, past.length + 1)}</strong><b>${progress.done} / ${data.rewards.length}</b></div>
       <progress max="${data.rewards.length}" value="${progress.done}" aria-label="Recompensas ganadas"></progress>
-      <small>${!progress.next ? t('Temporada completada') : future.length ? t('Al ganar todos los regalos empieza otra temporada. Solo se reinician las metas de regalos.') : t('El premio final requiere todos los regalos anteriores.')}</small>
-      ${past.at(-1)?.end === dateKey() ? t`<small>Tu actividad empieza a contar para los nuevos regalos mañana.</small>` : ''}
-      ${upcoming && progress.done === data.rewards.length - 1 ? t`<small>${t('Próxima temporada')} · ${escape(upcoming.name)} · ${escape(rewardGoal(upcoming))}</small>` : ''}</section>`;
+      <small>${!progress.next ? t('Temporada completada') : future.length ? t('Tu progreso se acumula de una temporada a otra.') : t('El premio final requiere todos los regalos anteriores.')}</small>
+      ${upcoming && progress.done === data.rewards.length - 1 ? t`<small>${t('Próxima temporada')} · ${escape(upcoming.name)} · +${escape(rewardGoal(upcoming))}</small>` : ''}</section>`;
   }
 
   function awardHistory(data) {
@@ -98,11 +97,11 @@ export function createRewards(api) {
     if (!dates.length) return '';
     const elapsed = 1 + (Date.parse(today) - Date.parse(dates[0])) / 86400000;
     const earned = earnedIds(data);
-    const current = seasonData(data);
+    const base = seasonBase(data,0,today);
     let days = 0;
     for (const item of list) {
       if (earned.has(item.id)) continue;
-      const remaining = item.days - (selected ? 0 : rewardCount(current,item,today));
+      const remaining = selected ? item.days : cumulativeGoal(item,base).days - rewardCount(data,item,today);
       if (remaining <= 0) continue;
       const total = rewardCount(data,item,today);
       if (!total) return t('Sin datos para estimar todas las metas');
@@ -118,17 +117,18 @@ export function createRewards(api) {
     if (!seasons || selected > seasons.future.length) selected = 0;
     const list = listFor(data);
     const earned = earnedIds(data);
+    const base = seasonBase(data,selected,dateKey());
     const rows = list.map((reward,index) => {
       const locked = earned.has(reward.id);
       const final = seasons && index === list.length - 1;
       const status = locked ? t('Ganada') : final ? t('Premio final') : '';
       return t`<button class="earned-reward" ${locked || preview ? 'disabled' : `data-action="edit-reward" data-id="${escape(reward.id)}"`}>
-        <span class="activity-symbol lilac">${icon(locked ? 'check' : reward.icon)}</span><span><strong>${escape(reward.name)}</strong><small>${status ? status+' · ' : ''}${escape(rewardGoal(reward))}</small></span>${locked || preview ? '' : icon('chevron-right')}</button>`;
+        <span class="activity-symbol lilac">${icon(locked ? 'check' : reward.icon)}</span><span><strong>${escape(reward.name)}</strong><small>${status ? status+' · ' : ''}${selected ? '≈ ' : ''}${escape(rewardGoal(cumulativeGoal(reward,base)))}${selected ? ` (+${reward.days})` : ''}</small></span>${locked || preview ? '' : icon('chevron-right')}</button>`;
     }).join('');
     const toolbar = seasons ? t`<div class="season-picker"><select id="season-choice" aria-label="Temporada">${[seasons,...seasons.future].map((season,index) => t`<option value="${index}" ${selected === index ? 'selected' : ''}>${seasonTitle(season,seasons.past.length+index+1)}${index ? '' : ' · '+t('Actual')}</option>`).join('')}</select>
       ${preview ? '' : t`<button class="icon-button" data-action="season-options" title="Editar temporada" aria-label="Editar temporada">${icon('pencil')}</button>
       <button class="icon-button" data-action="season-copy" title="Copiar temporada" aria-label="Copiar temporada">${icon('copy')}</button>`}</div>
-      <p class="muted-copy">${estimate(data,list)}</p>` : t`<button class="secondary-button" data-action="season-preview">${icon('layers')}Preparar 5 temporadas</button>`;
+      <p class="muted-copy">${estimate(data,list)}</p>${selected ? t`<p class="muted-copy">Las metas se ajustan al total real al inicio de la temporada.</p>` : ''}` : t`<button class="secondary-button" data-action="season-preview">${icon('layers')}Preparar 2 temporadas</button>`;
     openSheet(preview ? t('Vista previa') : t('Editar recompensas'), t`<div class="sheet-content season-editor">${toolbar}
       ${preview ? t`<p class="notice">Se ajustarán las metas pendientes. Los regalos ganados no cambian.</p>` : ''}
       <div class="reward-admin">${rows}</div></div>`, t`<footer class="sheet-footer">${preview ? t`<button class="secondary-button" data-action="season-cancel">Volver</button><button class="primary-button" data-action="season-activate">Activar temporadas</button>` : t`<button class="primary-button" data-action="new-reward" ${list.length >= 100 || (seasons && earned.has(list.at(-1).id)) ? 'disabled' : ''}>${icon('plus')}Añadir recompensa</button>`}</footer>`);
@@ -159,15 +159,26 @@ export function createRewards(api) {
     const sources = seasonSources(data);
     const current = data.seasons.past.length;
     openSheet(t('Copiar temporada'), t`<form id="season-copy-form"><div class="sheet-content">
-      <label class="field"><span>Copiar de</span><select name="source">${sources.map((season,index) => t`<option value="${index}" ${index===current+selected?'selected':''}>${seasonTitle(season,index+1)}${index===current?' · '+t('Actual'):''}</option>`).join('')}</select></label>
-      <p class="muted-copy">Se copian los regalos y sus metas, sin el progreso ni la bienvenida.</p>
+      <label class="field"><span>Copiar de</span><select name="source">${sources.map((season,index) => t`<option value="${index}" ${index===sources.length-1?'selected':''}>${seasonTitle(season,index+1)}${index===current?' · '+t('Actual'):''}</option>`).join('')}</select></label>
+      <p class="muted-copy">Las metas se ajustan al total real al inicio de la temporada.</p>
+      <div class="reward-admin"></div>
       </div>${editorFooter(`${t('Crear temporada')} ${sources.length+1}`)}</form>`);
+    const form = document.querySelector('#season-copy-form');
+    const base = seasonBase(data,data.seasons.future.length+1,dateKey());
+    const refresh = () => {
+      const items = copySeason(sources[Number(form.elements.source.value)].rewards).rewards;
+      form.querySelector('.reward-admin').innerHTML = items.map(item => `<div class="earned-reward"><span class="activity-symbol lilac">${icon(item.icon)}</span><span><strong>${escape(item.name)}</strong><small>≈ ${escape(rewardGoal(cumulativeGoal(item,base)))} (+${item.days})</small></span></div>`).join('');
+      api.icons();
+    };
+    form.elements.source.addEventListener('change',refresh);
+    refresh();
   }
 
   function seasonOptions() {
     const data = getData();
     openSheet(t('Editar temporada'), t`<form id="season-form"><div class="sheet-content">
       <label class="field"><span>Nombre de temporada</span><input maxlength="60" name="seasonName" placeholder="Opcional" value="${escape(seasonFor(data).name)}"></label>
+      ${!selected && !data.seasons.past.length && data.seasons.future.length === 4 ? t`<button type="button" class="text-button season-delete" data-action="season-trim">${icon('trash-2')}Conservar solo T1 y T2</button>` : ''}
       ${selected ? t`<button type="button" class="text-button season-delete" data-action="season-delete">${icon('trash-2')}Eliminar temporada</button>` : ''}
       </div>${editorFooter(t('Guardar'))}</form>`);
   }
@@ -188,8 +199,9 @@ export function createRewards(api) {
     openSheet(reward ? t('Editar recompensa') : t('Nueva recompensa'), t`<form id="reward-form"><div class="sheet-content">
       <label class="field"><span>Nombre del regalo o lugar</span><input name="name" required maxlength="150" value="${escape(rewardDraft.name)}"></label>
       <label class="field"><span>Objetivo</span><select name="metric">${Object.entries(METRICS).map(([key, label]) => t`<option value="${key}" ${rewardDraft.metric === key ? 'selected' : ''}>${escape(t(label))}</option>`).join('')}</select></label>
-      <div class="season-fields"><label class="field"><span>Meta acumulada</span><input name="days" required type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${rewardDraft.days}"></label>
+      <div class="season-fields"><label class="field"><span>${selected || data.seasons?.past.length ? t('Incremento') : t('Meta acumulada')}</span><input name="days" required type="number" inputmode="numeric" min="1" max="1000000" step="1" value="${rewardDraft.days}"></label>
       <label class="field"><span>Posición</span><select name="position">${Array.from({length:slots},(_,index)=>t`<option value="${index+1}" ${index===position?'selected':''} ${earned.has(list[index]?.id)?'disabled':''}>${index+1}${data.seasons && index===slots-1?' · '+t('Premio final'):''}</option>`).join('')}</select></label></div>
+      ${selected || data.seasons?.past.length ? '<p class="muted-copy" id="goal-total" aria-live="polite"></p>' : ''}
       <fieldset class="reward-icons"><legend>${t('Icono')}</legend>
         <select aria-label="Categoría de iconos" id="reward-category">${Object.entries(REWARD_ICONS).map(([group,items]) => t`<option value="${group}" ${Object.hasOwn(items,rewardDraft.icon) ? 'selected' : ''}>${t(group)}</option>`).join('')}</select>
         ${Object.entries(REWARD_ICONS).map(([group,items]) => t`<div data-icons="${group}" ${Object.hasOwn(items,rewardDraft.icon) ? '' : 'hidden'}>${Object.entries(items).map(([key,label]) => t`<label title="${t(label)}"><input type="radio" name="icon" value="${key}" aria-label="${t(label)}" ${rewardDraft.icon === key ? 'checked' : ''}>${icon(key)}</label>`).join('')}</div>`).join('')}
@@ -198,6 +210,18 @@ export function createRewards(api) {
       ${reward ? t`<div class="season-tools"><button class="text-button" type="button" data-action="reward-copy" ${list.length>=100?'disabled':''}>${icon('copy')}Duplicar</button>
       <button class="text-button season-delete" type="button" data-action="reward-delete" ${data.seasons && position===list.length-1?'disabled':''}>${icon('trash-2')}Eliminar</button></div>` : ''}
       </div>${editorFooter(t('Guardar recompensa'))}</form>`);
+    const output = document.querySelector('#goal-total');
+    if (output) {
+      const form = output.closest('form');
+      const base = seasonBase(data,selected,dateKey());
+      const refresh = () => {
+        const item = {metric:form.elements.metric.value,days:Number(form.elements.days.value)};
+        output.textContent = `${t('Meta acumulada')}: ${selected ? '≈ ' : ''}${rewardGoal(cumulativeGoal(item,base))}`;
+      };
+      form.elements.metric.addEventListener('change',refresh);
+      form.elements.days.addEventListener('input',refresh);
+      refresh();
+    }
     document.querySelector('#reward-category').addEventListener('change', event => {
       for (const group of event.target.form.querySelectorAll('[data-icons]')) group.hidden = group.dataset.icons !== event.target.value;
     });
@@ -282,7 +306,11 @@ export function createRewards(api) {
     if (preview) return;
     const next = structuredClone(getData());
     const list = listFor(next);
-    if (name === 'season-preview') {
+    if (name === 'season-trim' && !selected && !next.seasons.past.length && next.seasons.future.length === 4) {
+      if (!confirm(t('¿Eliminar las temporadas 3, 4 y 5 con sus cambios? Se conservan la 1 y la 2.'))) return;
+      next.seasons.future.splice(1);
+      if (commit(next)) { selected = 1; render(); manage(); }
+    } else if (name === 'season-preview') {
       try { preview = prepareSeasons(next); manage(); } catch (error) { toast(error.message); }
     } else if (name === 'season-options') seasonOptions();
     else if (name === 'reward-back') {
