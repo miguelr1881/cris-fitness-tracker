@@ -786,6 +786,23 @@ class DiaryTests(unittest.TestCase):
         with self.page.expect_download() as pending:
             self.page.get_by_role('button', name='Guardar imagen', exact=True).click()
         self.assertTrue(pending.value.suggested_filename.endswith('.png'))
+        self.page.get_by_role('button', name='Calendario anual', exact=True).click()
+        self.page.wait_for_function("document.querySelector('#share-canvas').getContext('2d').getImageData(0,0,1,1).data[3] === 255")
+        self.assertEqual(self.page.locator('#share-canvas').get_attribute('height'), '1440')
+        self.assertEqual(self.page.locator('#share-canvas').get_attribute('aria-label'), 'Calendario anual de mi actividad')
+        active_pixels = self.page.locator('#share-canvas').evaluate("""canvas => {
+            const data = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+            const activityColors = new Set(['240,232,245','231,240,245','234,240,233','246,233,237','231,241,238','248,238,226']);
+            let count = 0;
+            for (let index = 0; index < data.length; index += 64) {
+                if (activityColors.has(`${data[index]},${data[index+1]},${data[index+2]}`)) count++;
+            }
+            return count;
+        }""")
+        self.assertGreater(active_pixels, 0)
+        with self.page.expect_download() as pending:
+            self.page.get_by_role('button', name='Guardar imagen', exact=True).click()
+        self.assertRegex(pending.value.suggested_filename, r'cristina-calendario-\d{4}\.png$')
 
     def test_update_notice_waiting_guards_multitab_and_offline(self):
         root = Path(__file__).resolve().parent

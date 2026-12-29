@@ -33,6 +33,7 @@ let undoAction = null;
 let modalOpener = null;
 let sheetDirty = false;
 let shareBlob = null;
+let shareFormat = 'summary';
 let showingWorkout = false;
 let audioContext = null;
 let previousAudioType = null;
@@ -665,12 +666,40 @@ function setTimerDuration(seconds, remember = true) {
 }
 
 async function shareSheet() {
-  const summary = summarize(data, period, progressAnchor);
-  openSheet(t('Compartir resumen'), t('<div class="sheet-content"><canvas id="share-canvas" class="share-preview" width="1080" height="1920" aria-label="Imagen de mi resumen" role="img"></canvas><p class="image-size">Instagram Story · 1080 × 1920 px</p></div>'), t`<footer class="sheet-footer"><button class="secondary-button" data-action="download-share" aria-label="Guardar imagen" title="Guardar imagen">${icon('download')}</button><button class="primary-button" data-action="native-share">${icon('share-2')}Compartir imagen</button></footer>`);
-  await document.fonts.ready;
+  shareFormat = 'summary';
+  openSheet(t('Compartir resumen'), t`<div class="sheet-content">
+    <div class="segmented share-formats" role="group" aria-label="Formato de exportación">
+      <button type="button" data-action="share-format" data-format="summary" class="active" aria-pressed="true">${icon('chart-no-axes-combined')}Resumen</button>
+      <button type="button" data-action="share-format" data-format="calendar" aria-pressed="false">${icon('calendar-days')}Calendario anual</button>
+    </div>
+    <canvas id="share-canvas" class="share-preview" width="1080" height="1920" aria-label="Imagen de mi resumen" role="img"></canvas>
+    <p class="image-size">Instagram Story · 1080 × 1920 px</p></div>`, t`<footer class="sheet-footer"><button class="secondary-button" data-action="download-share" aria-label="Guardar imagen" title="Guardar imagen">${icon('download')}</button><button class="primary-button" data-action="native-share">${icon('share-2')}Compartir imagen</button></footer>`);
+  await drawShareImage('summary');
+}
+
+async function drawShareImage(format) {
+  shareFormat = format;
+  shareBlob = null;
   const canvas = document.querySelector('#share-canvas');
   if (!canvas) return;
+  const isCalendar = format === 'calendar';
+  canvas.width = 1080;
+  canvas.height = isCalendar ? 1440 : 1920;
+  canvas.setAttribute('aria-label', t(isCalendar ? 'Calendario anual de mi actividad' : 'Imagen de mi resumen'));
+  document.querySelector('.image-size').textContent = isCalendar ? t('Calendario anual · 1080 × 1440 px') : 'Instagram Story · 1080 × 1920 px';
+  document.querySelectorAll('[data-action="share-format"]').forEach(button => {
+    const active = button.dataset.format === format;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  await document.fonts.ready;
   const context = canvas.getContext('2d');
+  if (isCalendar) {
+    drawYearCalendar(context, parseDate(progressAnchor).getFullYear());
+    shareBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return;
+  }
+  const summary = summarize(data, period, progressAnchor);
   context.fillStyle = '#faf8fc'; context.fillRect(0, 0, 1080, 1920);
   context.translate(0, 200);
   context.fillStyle = '#eee5f5'; context.fillRect(0, 0, 1080, 15);
@@ -690,6 +719,95 @@ async function shareSheet() {
   context.fillText(data.demo ? t('VISTA PREVIA · DATOS DE EJEMPLO') : t('MI DIARIO DE MOVIMIENTO'), 90, 1230);
   if (summary.missingCalories) context.fillText(t('* Hay actividades sin calorías registradas.'), 90, 1280);
   shareBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+}
+
+function drawYearCalendar(context, year) {
+  const width = 1080;
+  const height = 1440;
+  const monthNames = Array.from({ length: 12 }, (_, month) => new Intl.DateTimeFormat(locale(), { month: 'long' }).format(new Date(year, month, 1)));
+  const weekdaysShort = getLanguage() === 'en' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+  const typeColors = {
+    barre: ['#f0e8f5', '#d9c8e6', '#a087b5'],
+    swim: ['#e7f0f5', '#c1d7e2', '#7d9fb5'],
+    gym: ['#eaf0e9', '#c7d5c6', '#829c86'],
+    heat: ['#f6e9ed', '#e6c8d0', '#b07e8c'],
+    flex: ['#e7f1ee', '#c3ded6', '#70a69a'],
+    cardio: ['#f8eee2', '#ead8bc', '#b28f64'],
+  };
+  const activitiesByDay = new Map();
+  for (const activity of data.activities) {
+    if (parseDate(activity.date).getFullYear() !== year) continue;
+    if (!activitiesByDay.has(activity.date)) activitiesByDay.set(activity.date, []);
+    activitiesByDay.get(activity.date).push(activity.type);
+  }
+  const activeDays = activitiesByDay.size;
+  const sessions = [...activitiesByDay.values()].reduce((sum, entries) => sum + entries.length, 0);
+  context.fillStyle = '#faf8fc'; context.fillRect(0, 0, width, height);
+  context.fillStyle = '#79618e'; context.font = '54px Georgia'; context.textAlign = 'center';
+  context.fillText(t`Mi año en movimiento · ${year}`, width / 2, 90);
+  context.fillStyle = '#998ca5'; context.font = '21px Manrope';
+  context.fillText(t`${activeDays} días activos · ${sessions} actividades`, width / 2, 132);
+
+  const marginX = 54;
+  const gapX = 18;
+  const cardWidth = (width - marginX * 2 - gapX * 2) / 3;
+  const cardHeight = 250;
+  const gapY = 18;
+  const startY = 168;
+  for (let month = 0; month < 12; month++) {
+    const column = month % 3;
+    const row = Math.floor(month / 3);
+    const left = marginX + column * (cardWidth + gapX);
+    const top = startY + row * (cardHeight + gapY);
+    context.fillStyle = '#fff';
+    context.strokeStyle = '#eae3ef';
+    context.lineWidth = 2;
+    context.beginPath();
+    context.roundRect(left, top, cardWidth, cardHeight, 20);
+    context.fill();
+    context.stroke();
+
+    context.fillStyle = '#705286'; context.font = 'italic 26px Georgia'; context.textAlign = 'left';
+    context.fillText(monthNames[month], left + 25, top + 38);
+    context.fillStyle = '#a295aa'; context.font = '13px Manrope'; context.textAlign = 'center';
+    const cellSize = 24;
+    const cellGap = 5;
+    const gridWidth = 7 * cellSize + 6 * cellGap;
+    const gridLeft = left + (cardWidth - gridWidth) / 2;
+    weekdaysShort.forEach((day, index) => context.fillText(day, gridLeft + index * (cellSize + cellGap) + cellSize / 2, top + 67));
+
+    const firstOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day++) {
+      const index = firstOffset + day - 1;
+      const x = gridLeft + (index % 7) * (cellSize + cellGap);
+      const y = top + 79 + Math.floor(index / 7) * (cellSize + cellGap);
+      const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const types = activitiesByDay.get(key) || [];
+      const counts = new Map();
+      types.forEach(type => counts.set(type, (counts.get(type) || 0) + 1));
+      const [mainType, count] = [...counts].sort((first, second) => second[1] - first[1])[0] || [];
+      const palette = typeColors[mainType] || ['#f0ebf4', '#ded3e7', '#9b82ae'];
+      const shade = count >= 3 ? 2 : count === 2 ? 1 : 0;
+      context.fillStyle = types.length ? palette[shade] : '#f1eef3';
+      context.beginPath();
+      context.roundRect(x, y, cellSize, cellSize, 5);
+      context.fill();
+      const mixedTypes = [...new Set(types)].slice(1, 3);
+      if (mixedTypes.length) {
+        const stripeWidth = cellSize / (mixedTypes.length + 1);
+        mixedTypes.forEach((type, stripe) => {
+          context.fillStyle = (typeColors[type] || typeColors.barre)[1];
+          context.fillRect(x + stripeWidth * (stripe + 1), y + cellSize - 3, stripeWidth, 3);
+        });
+      }
+    }
+  }
+  context.textAlign = 'center';
+  context.fillStyle = '#8a779c'; context.font = 'italic 25px Georgia';
+  context.fillText(t('Cristina · Diario de actividad'), width / 2, 1370);
+  context.fillStyle = '#a295aa'; context.font = '16px Manrope';
+  context.fillText(data.demo ? t('VISTA PREVIA · DATOS DE EJEMPLO') : t('MI DIARIO DE MOVIMIENTO'), width / 2, 1405);
 }
 
 function selectDay(button) {
@@ -979,12 +1097,13 @@ document.addEventListener('click', async event => {
     }
     case 'test-sound': stopSound(); await prepareSound(); playSound(); break;
     case 'share': shareBlob = null; await shareSheet(); break;
-    case 'download-share': if (shareBlob) download(shareBlob, t`cristina-${period}-${progressAnchor}.png`); else toast(t('La imagen aún se está preparando.')); break;
+    case 'share-format': await drawShareImage(button.dataset.format === 'calendar' ? 'calendar' : 'summary'); break;
+    case 'download-share': if (shareBlob) download(shareBlob, shareFormat === 'calendar' ? `cristina-calendario-${parseDate(progressAnchor).getFullYear()}.png` : t`cristina-${period}-${progressAnchor}.png`); else toast(t('La imagen aún se está preparando.')); break;
     case 'native-share': {
       if (!shareBlob) { toast(t('La imagen aún se está preparando.')); break; }
-      const file = new File([shareBlob], t`cristina-${progressAnchor}.png`, { type: 'image/png' });
+      const file = new File([shareBlob], shareFormat === 'calendar' ? `cristina-calendario-${parseDate(progressAnchor).getFullYear()}.png` : t`cristina-${progressAnchor}.png`, { type: 'image/png' });
       try {
-        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: t('Mi resumen') });
+        if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: t(shareFormat === 'calendar' ? 'Mi año en movimiento' : 'Mi resumen') });
         else { download(shareBlob, file.name); toast(t('Imagen preparada para guardar y compartir.')); }
       } catch (error) { if (error.name !== 'AbortError') toast(t('No se pudo compartir. Puedes guardar la imagen.')); }
       break;
