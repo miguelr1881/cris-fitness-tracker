@@ -727,13 +727,15 @@ function drawYearCalendar(context, year) {
   const monthNames = Array.from({ length: 12 }, (_, month) => new Intl.DateTimeFormat(locale(), { month: 'long' }).format(new Date(year, month, 1)));
   const weekdaysShort = getLanguage() === 'en' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
   const typeColors = {
-    barre: ['#f0e8f5', '#d9c8e6', '#a087b5'],
-    swim: ['#e7f0f5', '#c1d7e2', '#7d9fb5'],
-    gym: ['#eaf0e9', '#c7d5c6', '#829c86'],
-    heat: ['#f6e9ed', '#e6c8d0', '#b07e8c'],
-    flex: ['#e7f1ee', '#c3ded6', '#70a69a'],
-    cardio: ['#f8eee2', '#ead8bc', '#b28f64'],
+    barre: '#ad92c4',
+    swim: '#87adbe',
+    gym: '#91a889',
+    heat: '#cd9ba8',
+    flex: '#78aaa3',
+    cardio: '#cbb089',
+    other: '#bd82a5',
   };
+  const activityLegend = [...Object.entries(TYPES), ['other', { label: 'Otras actividades' }]];
   const activitiesByDay = new Map();
   for (const activity of data.activities) {
     if (parseDate(activity.date).getFullYear() !== year) continue;
@@ -784,25 +786,36 @@ function drawYearCalendar(context, year) {
       const y = top + 79 + Math.floor(index / 7) * (cellSize + cellGap);
       const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const types = activitiesByDay.get(key) || [];
-      const counts = new Map();
-      types.forEach(type => counts.set(type, (counts.get(type) || 0) + 1));
-      const [mainType, count] = [...counts].sort((first, second) => second[1] - first[1])[0] || [];
-      const palette = typeColors[mainType] || ['#f0ebf4', '#ded3e7', '#9b82ae'];
-      const shade = count >= 3 ? 2 : count === 2 ? 1 : 0;
-      context.fillStyle = types.length ? palette[shade] : '#f1eef3';
+      const uniqueTypes = [...new Set(types)].slice(0, 3);
+      context.fillStyle = '#f1eef3';
       context.beginPath();
       context.roundRect(x, y, cellSize, cellSize, 5);
       context.fill();
-      const mixedTypes = [...new Set(types)].slice(1, 3);
-      if (mixedTypes.length) {
-        const stripeWidth = cellSize / (mixedTypes.length + 1);
-        mixedTypes.forEach((type, stripe) => {
-          context.fillStyle = (typeColors[type] || typeColors.barre)[1];
-          context.fillRect(x + stripeWidth * (stripe + 1), y + cellSize - 3, stripeWidth, 3);
+      if (uniqueTypes.length) {
+        context.save();
+        context.beginPath();
+        context.roundRect(x, y, cellSize, cellSize, 5);
+        context.clip();
+        const stripeHeight = cellSize / uniqueTypes.length;
+        uniqueTypes.forEach((type, stripe) => {
+          context.fillStyle = typeColors[type] || typeColors.other;
+          context.fillRect(x, y + stripe * stripeHeight, cellSize, stripeHeight + 1);
         });
+        context.restore();
       }
     }
   }
+  activityLegend.forEach(([type, activity], index) => {
+    const left = 30 + index * 146;
+    context.fillStyle = typeColors[type] || typeColors.other;
+    context.beginPath();
+    context.roundRect(left, 1270, 17, 17, 4);
+    context.fill();
+    context.fillStyle = '#7c7785';
+    context.font = '12px Manrope';
+    context.textAlign = 'left';
+    context.fillText(t(activity.label), left + 24, 1284, 118);
+  });
   context.textAlign = 'center';
   context.fillStyle = '#8a779c'; context.font = 'italic 25px Georgia';
   context.fillText(t('Cristina · Diario de actividad'), width / 2, 1370);

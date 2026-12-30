@@ -777,6 +777,12 @@ class DiaryTests(unittest.TestCase):
         other.close()
 
     def test_share_pixels_and_download(self):
+        self.page.evaluate("""async () => {
+            const model = await import('./store.js');
+            const state = model.loadStore();
+            state.activities.push({...state.activities[0], id:'calendar-color-flex', type:'flex'});
+            model.saveStore(state);
+        }""")
         self.page.locator('[data-nav="progress"]').click()
         self.page.get_by_role('button', name='Compartir resumen', exact=True).click()
         self.page.wait_for_function("document.querySelector('#share-canvas').getContext('2d').getImageData(0,0,1,1).data[3] === 255")
@@ -790,16 +796,32 @@ class DiaryTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#share-canvas').getContext('2d').getImageData(0,0,1,1).data[3] === 255")
         self.assertEqual(self.page.locator('#share-canvas').get_attribute('height'), '1440')
         self.assertEqual(self.page.locator('#share-canvas').get_attribute('aria-label'), 'Calendario anual de mi actividad')
-        active_pixels = self.page.locator('#share-canvas').evaluate("""canvas => {
+        palette = ['173,146,196','135,173,190','145,168,137','205,155,168','120,170,163','203,176,137']
+        calendar_colors = self.page.locator('#share-canvas').evaluate("""(canvas, palette) => {
             const data = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
-            const activityColors = new Set(['240,232,245','231,240,245','234,240,233','246,233,237','231,241,238','248,238,226']);
-            let count = 0;
-            for (let index = 0; index < data.length; index += 64) {
-                if (activityColors.has(`${data[index]},${data[index+1]},${data[index+2]}`)) count++;
+            const expected = new Set(palette);
+            const found = new Set();
+            for (let index = 0; index < data.length; index += 4) {
+                const color = `${data[index]},${data[index+1]},${data[index+2]}`;
+                if (expected.has(color)) found.add(color);
             }
-            return count;
+            return [...found];
+        }""", palette)
+        self.assertEqual(set(calendar_colors), set(palette))
+        mixed_day_colors = self.page.locator('#share-canvas').evaluate("""canvas => {
+            const year = Number(document.querySelector('.period-label').textContent.trim()) || new Date().getFullYear();
+            const day = new Date().getDate();
+            const firstOffset = (new Date(year, 11, 1).getDay() + 6) % 7;
+            const cellIndex = firstOffset + day - 1;
+            const cardLeft = 54 + 2 * (312 + 18);
+            const gridLeft = cardLeft + (312 - (7 * 24 + 6 * 5)) / 2;
+            const x = gridLeft + (cellIndex % 7) * 29;
+            const y = 168 + 3 * 268 + 79 + Math.floor(cellIndex / 7) * 29;
+            const context = canvas.getContext('2d');
+            return [context.getImageData(Math.floor(x + 12), Math.floor(y + 5), 1, 1).data.slice(0,3),
+                context.getImageData(Math.floor(x + 12), Math.floor(y + 19), 1, 1).data.slice(0,3)].map(color => [...color].join(','));
         }""")
-        self.assertGreater(active_pixels, 0)
+        self.assertEqual(mixed_day_colors, ['173,146,196','120,170,163'])
         with self.page.expect_download() as pending:
             self.page.get_by_role('button', name='Guardar imagen', exact=True).click()
         self.assertRegex(pending.value.suggested_filename, r'cristina-calendario-\d{4}\.png$')
@@ -807,6 +829,13 @@ class DiaryTests(unittest.TestCase):
     def test_update_notice_waiting_guards_multitab_and_offline(self):
         root = Path(__file__).resolve().parent
         worker_source = (root / 'sw.js').read_text(encoding='utf-8')
+        store_source = (root / 'store.js').read_text(encoding='utf-8')
+        app_version = re.search(r"export const VERSION = '([^']+)';", store_source).group(1)
+        worker_version = re.search(r"const VERSION = '([^']+)';", worker_source).group(1)
+        self.assertEqual(worker_version, app_version)
+        self.assertIn(f'v={app_version}', (root / 'index.html').read_text(encoding='utf-8'))
+        manifest = json.loads((root / 'manifest.webmanifest').read_text(encoding='utf-8'))
+        self.assertTrue(all(f'v={app_version}' in asset['src'] for asset in manifest['icons']))
         revision = ['first']
         class Handler(SimpleHTTPRequestHandler):
             def log_message(self, *args):

@@ -45,6 +45,7 @@ El cierre del fondo exige pulsacion iniciada y terminada fuera de la hoja, evita
 ## Ejecutar y probar
 
 En Progreso > Compartir puedes guardar el resumen o exportar un calendario anual en PNG con un mosaico por mes y los colores de cada actividad.
+Al publicar una versión nueva, vuelve a abrir la app instalada con conexión para que compruebe la actualización; puedes instalarla con el aviso Actualizar.
 
 ```powershell
 python -m http.server 60150 --bind 127.0.0.1
